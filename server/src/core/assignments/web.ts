@@ -1,4 +1,5 @@
 import { assignmentCatalogs } from "./i18n";
+import { editionWireFormat } from "../edition-hooks";
 
 export const AUDIO_REPLY_CSS = `
 .agent-reply{margin-top:1rem;border-top:1px solid var(--line,#dedad5);padding-top:.8rem}.agent-reply summary{cursor:pointer;font-weight:600;min-height:40px}.agent-reply label{display:block;margin:.7rem 0 .25rem}.agent-reply textarea,.agent-reply select{width:100%;font:inherit;border:1px solid var(--line,#aaa);border-radius:8px;padding:.6rem;background:var(--paper,white);color:inherit}.agent-reply textarea{min-height:6rem}.agent-reply button{font:inherit;min-height:44px;border:1px solid var(--line,#aaa);border-radius:8px;padding:.5rem .8rem;cursor:pointer;background:var(--paper,white);color:inherit}.agent-reply button:disabled{opacity:.5;cursor:default}.agent-reply-controls{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}.agent-reply-status{font-size:.9rem}.agent-reply-item{padding:.8rem 0;border-top:1px solid var(--line,#dedad5)}.agent-reply-item p{white-space:pre-wrap;overflow-wrap:anywhere}.agent-reply small{display:block;color:var(--muted,#625d59)}.agent-reply :focus-visible{outline:2px solid var(--accent,#746052);outline-offset:2px}.agent-reply audio{width:100%;margin-top:.6rem}
@@ -6,7 +7,7 @@ export const AUDIO_REPLY_CSS = `
 
 /** Installs a reusable composer; all user content is assigned with textContent. */
 export function audioReplyScript(base = ""): string {
-  return `window.AudioReplyConfig=${JSON.stringify({base,catalogs:assignmentCatalogs}).replace(/</g,"\\u003c")};\n` + String.raw`
+  return `window.AudioReplyConfig=${JSON.stringify({base,catalogs:assignmentCatalogs,contentAttribute:`data-${editionWireFormat().slug}-content`}).replace(/</g,"\\u003c")};\n` + String.raw`
 (function(){
   'use strict';
   var config=window.AudioReplyConfig;
@@ -74,10 +75,10 @@ export function audioReplyScript(base = ""): string {
       var states={queued:'Waiting for an agent',claimed:'Agent is working',dispatched:'Sent to a session',completed:'Completed',cancelled:'Cancelled'};
       article.appendChild(el('strong',t(task.status==='queued'&&!task.text&&task.voice_url?'Waiting for an agent that can use audio':states[task.status]||'Waiting for an agent')));
       if(task.connection_name)article.appendChild(el('small',task.connection_name));
-      var body=el('p',task.text||t('Voice reply'));body.setAttribute('data-duva-content','');article.appendChild(body);
+      var body=el('p',task.text||t('Voice reply'));body.setAttribute(config.contentAttribute,'');article.appendChild(body);
       if(task.reason)article.appendChild(el('small',task.reason));
       if(task.voice_url){var voice=el('audio');voice.controls=true;voice.preload='none';voice.src=config.base+task.voice_url;article.appendChild(voice);}
-      if(task.result){var result=el('p',task.result);result.setAttribute('data-duva-content','');article.appendChild(result);}
+      if(task.result){var result=el('p',task.result);result.setAttribute(config.contentAttribute,'');article.appendChild(result);}
       var cloud=/^codex-cloud:(task_[A-Za-z0-9_-]+)$/.exec(task.session_ref||'');if(cloud){var link=el('a',t('Open cloud task'));link.href='https://chatgpt.com/codex/tasks/'+cloud[1];link.target='_blank';link.rel='noopener';article.appendChild(link);}
       return article;
     }
