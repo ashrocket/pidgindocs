@@ -3,6 +3,7 @@ import { editionWireFormat } from "../edition-hooks";
 
 export const AUDIO_REPLY_CSS = `
 .agent-reply{margin-top:1rem;border-top:1px solid var(--line,#dedad5);padding-top:.8rem}.agent-reply summary{cursor:pointer;font-weight:600;min-height:40px}.agent-reply label{display:block;margin:.7rem 0 .25rem}.agent-reply textarea,.agent-reply select{width:100%;font:inherit;border:1px solid var(--line,#aaa);border-radius:8px;padding:.6rem;background:var(--paper,white);color:inherit}.agent-reply textarea{min-height:6rem}.agent-reply button{font:inherit;min-height:44px;border:1px solid var(--line,#aaa);border-radius:8px;padding:.5rem .8rem;cursor:pointer;background:var(--paper,white);color:inherit}.agent-reply button:disabled{opacity:.5;cursor:default}.agent-reply-controls{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}.agent-reply-status{font-size:.9rem}.agent-reply-item{padding:.8rem 0;border-top:1px solid var(--line,#dedad5)}.agent-reply-item p{white-space:pre-wrap;overflow-wrap:anywhere}.agent-reply small{display:block;color:var(--muted,#625d59)}.agent-reply :focus-visible{outline:2px solid var(--accent,#746052);outline-offset:2px}.agent-reply audio{width:100%;margin-top:.6rem}
+.agent-reply audio[hidden]{display:none}
 `;
 
 /** Installs a reusable composer; all user content is assigned with textContent. */
