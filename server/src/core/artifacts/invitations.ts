@@ -1,5 +1,5 @@
 import type { Env } from '../types';
-import { editionAccountActiveSql, editionWorkspaceSignInOnly } from '../edition-hooks';
+import { assertTenantWritable, editionAccountActiveSql, editionWorkspaceSignInOnly } from '../edition-hooks';
 import { emailWrapper, escapeHtml, sendEmail } from '../email';
 import { checkRateLimit } from '../ratelimit';
 import { artifactUrl, type ArtifactRow } from './store';
@@ -68,6 +68,7 @@ export async function createArtifactInvitation(env: Env, artifact: ArtifactRow, 
   if (artifact.user_id !== userId || artifact.team_id || artifact.visibility !== 'private' || editionWorkspaceSignInOnly(env)) {
     throw new ArtifactInvitationError('unavailable', 409);
   }
+  await assertTenantWritable(env);
   if (!await checkRateLimit(env, `artifact-invite:${userId}`, 20, 3600)) throw new ArtifactInvitationError('tooMany', 429);
   const now = Date.now();
   const invitation: Invitation = { id: crypto.randomUUID(), artifact_id: artifact.id, sender_user_id: userId,
@@ -110,6 +111,7 @@ export async function renewArtifactInvitation(env: Env, verified: VerifiedInvita
   const now = Date.now(), { invitation, expiresAt } = verified;
   if (now >= invitation.renew_until_ms) return 'ended';
   if (now < expiresAt) return 'active';
+  await assertTenantWritable(env);
   // Conditional D1 update is the per-invitation send claim. Concurrent clicks cannot both send.
   // A failure keeps the cooldown, including an uncertain provider response.
   const claimed = await env.DB.prepare(`UPDATE artifact_share_invitations SET last_attempt_at_ms=?

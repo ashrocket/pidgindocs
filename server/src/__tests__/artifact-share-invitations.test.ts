@@ -3,10 +3,10 @@ import { applyD1Migrations, type D1Migration } from 'cloudflare:test';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../core/types';
 import { coreRouter } from '../core/app';
-import { handleServeArtifact, handleShareArtifact } from '../core/routes/artifacts';
+import { handleResendArtifactInvitation, handleServeArtifact, handleShareArtifact } from '../core/routes/artifacts';
 import { deleteArtifact, publishArtifact } from '../core/artifacts/store';
 import { handleMcp } from '../core/routes/mcp';
-import { installEditionHooks } from '../core/edition-hooks';
+import { installEditionHooks, TenantWriteRefused } from '../core/edition-hooks';
 import { sendEmail } from '../core/email';
 
 vi.mock('../core/email', async (original) => ({ ...await original<typeof import('../core/email')>(), sendEmail: vi.fn() }));
@@ -60,6 +60,19 @@ function emailedUrl(index = -1) {
 }
 
 describe('recipient-bound artifact invitations', () => {
+  it('checks the edition write policy before creating or resending an invitation', async () => {
+    const f = await fixture(), first = await issued(f);
+    installEditionHooks({ assertWritable: async () => { throw new TenantWriteRefused('read only', 402, 'expired'); } });
+    await expect(invite(f)).rejects.toThrow('read only');
+    now += hour;
+    await expect(handleResendArtifactInvitation(new Request(`https://example.test/a/${f.id}/share/resend`, {
+      method: 'POST', body: new URLSearchParams(new URL(first.url).searchParams),
+    }), f.env, f.id)).rejects.toThrow('read only');
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const count = await f.env.DB.prepare('SELECT COUNT(*) AS n FROM artifact_share_invitations WHERE artifact_id=?').bind(f.id).first<{ n: number }>();
+    expect(count?.n).toBe(1);
+  });
+
   it('expires each link at one hour and emails a fresh link without reviving the old one', async () => {
     const f = await fixture(), first = await issued(f);
     expect(first.expires_at).toBe((start + hour) / 1000);
