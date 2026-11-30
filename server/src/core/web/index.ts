@@ -698,7 +698,8 @@ const SETUP_CSS = `
   .settings-nav a{padding:8px 11px;border:1px solid var(--setup-line);border-radius:9px;background:var(--setup-paper);font-size:14px;text-decoration:none}
   .settings-nav a:hover{background:#e2eee8}.settings-main{width:100%;max-width:780px;min-width:0}
   .settings-main .card,.settings-main details[id]{scroll-margin-top:24px}
-  .setup-connection-grid,.setup-side,.setup-utility-grid{display:flex;flex-direction:column;gap:20px}
+  .setup-connection-grid,.setup-side,.setup-utility-grid{display:flex;flex-direction:column;align-items:stretch;gap:20px;min-width:0}
+  .setup-utility-grid>.card{width:100%;min-width:0}
   .setup-section{margin-top:0;margin-bottom:28px}.setup-section-head h2{font-size:28px}
   .setup-section-head .setup-eyebrow{display:none}.setup-styles{margin-top:0}
   .card-feature{min-height:0}.card-feature:before{display:none}.card-head{align-items:center;flex-wrap:wrap}
@@ -893,6 +894,7 @@ export function setupPage(
         </fieldset>
         <footer class="card-foot">${status.microsoft365.updated_at ? `<p class="hint">Last saved ${setupDate(status.microsoft365.updated_at).toLocaleString()}</p>` : ""}<button type="submit" ${m365Disabled ? "disabled" : ""}>Save Microsoft 365 settings</button></footer>
       </form></details>` : ""}
+      ${!canEdit && status.microsoft365.updated_at ? `<p class="hint">Last saved ${setupDate(status.microsoft365.updated_at).toLocaleString()}</p>` : ""}
     </article>
     <div class="setup-side"><article class="card audio-card ${commuteDisabled ? "is-locked" : ""}" id="audio">
       <div class="card-head"><div><span class="card-kicker">Listen back</span><h2>Audio briefings</h2></div><span class="badge ${status.commute.configured ? "connected" : commuteDisabled ? "locked" : "next"}">${commuteState}</span></div>
@@ -944,6 +946,7 @@ export function setupPage(
         <input id="minutes" name="minutes" type="number" min="1" max="10" value="3" ${commuteDisabled ? "disabled" : ""} required></div>
         <footer class="card-foot">${status.commute.updated_at ? `<p class="hint">Last saved ${setupDate(status.commute.updated_at).toLocaleString()}</p>` : ""}<button type="submit" ${commuteDisabled ? "disabled" : ""}>Save audio voice settings</button></footer>
       </form></details>` : !canEdit ? '<p class="next-tip">Only a server owner or admin can change audio settings.</p>' : ""}
+      ${!canEdit && status.commute.updated_at ? `<p class="hint">Last saved ${setupDate(status.commute.updated_at).toLocaleString()}</p>` : ""}
     </article>
     <article class="card push-card" id="notifications">
       <div class="card-head"><div><span class="card-kicker">On your device</span><h2>iOS notifications</h2></div><span class="badge ${status.push.apns_configured ? "connected" : "unavailable"}">${status.push.apns_configured ? "Ready" : "Unavailable"}</span></div>
