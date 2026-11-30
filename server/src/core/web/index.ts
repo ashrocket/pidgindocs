@@ -1,5 +1,5 @@
 import { resourceSharingControl, resourceSharingScript, resourceSharingStyles } from "./resource-sharing";
-import { oauthConnectionsPanel, OAUTH_CONNECTIONS_JS } from "./oauth-connections";
+import { oauthConnectionsPanel, OAUTH_CONNECTIONS_JS, OAUTH_CONNECTIONS_CSS } from "./oauth-connections";
 import type { CommuteBriefingListItem } from "../commute/store";
 import type { SetupStatus } from "../setup/status";
 import type { Env } from "../types";
@@ -649,6 +649,12 @@ function styleGalleryCards(): string {
   }).join("\n");
 }
 
+/** D1 timestamps are UTC; ISO timestamps may already carry their timezone. */
+function setupDate(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)
+    ? value.replace(" ", "T") + "Z" : value);
+}
+
 const SETUP_CSS = `
   :root{color-scheme:light;--setup-ink:#173d3c;--setup-muted:#536d6b;--setup-line:#d7e4e0;--setup-accent:#246c62;--setup-paper:#fffdf9}
   *{box-sizing:border-box}
@@ -685,6 +691,46 @@ const SETUP_CSS = `
   @media(max-width:650px){.setup-shell{width:min(100% - 28px,1220px);padding-top:17px}.setup-top-links{gap:11px}.setup-top-links a{font-size:12px}.setup-hero{min-height:0;padding:29px 24px;border-radius:18px}.setup-hero:after{display:none}.setup-hero p:not(.setup-eyebrow){font-size:14px}.setup-overview{grid-template-columns:1fr;padding:0 14px;margin-bottom:36px}.setup-overview>div{padding:12px 7px}.setup-overview>div+div{border-left:0;border-top:1px solid var(--setup-line)}.setup-side,.setup-utility-grid{grid-template-columns:1fr}.setup-section{margin-top:31px}.card{padding:21px}.setup-section-head{display:block}.setup-drawer form{padding:15px}.delivery-options{grid-template-columns:1fr}.delivery-options span{display:flex;align-items:center;gap:8px}.delivery-options .glyph{margin:0}.setup-styles>summary{display:grid;grid-template-columns:1fr auto;padding:18px 21px}.setup-styles>summary .hint{grid-row:2;grid-column:1}.setup-styles>summary:after{grid-row:1/3;grid-column:2;align-self:center}}
   @media(max-width:420px){.setup-top{display:grid;grid-template-columns:1fr;gap:10px}.setup-top-links{justify-content:flex-end}.setup-top-links button{margin-left:auto}}
   @media(prefers-reduced-motion:no-preference){.setup-action,.card,.setup-drawer summary:after{transition:background .16s ease,box-shadow .16s ease,transform .16s ease}.setup-action:hover{transform:translateY(-1px)}.card:hover{box-shadow:0 8px 23px #183f331a}}
+  /* Settings use one readable column, with section links beside it on wide screens. */
+  .setup-shell{max-width:1120px}.setup-hero{min-height:210px;padding:30px}.setup-hero h1{font-size:42px}
+  .settings-body{display:flex;flex-direction:column;gap:20px;margin-top:24px}
+  .settings-nav{display:flex;gap:6px;overflow-x:auto;white-space:nowrap;padding:3px}
+  .settings-nav a{padding:8px 11px;border:1px solid var(--setup-line);border-radius:9px;background:var(--setup-paper);font-size:14px;text-decoration:none}
+  .settings-nav a:hover{background:#e2eee8}.settings-main{width:100%;max-width:780px;min-width:0}
+  .settings-main .card,.settings-main details[id]{scroll-margin-top:24px}
+  .setup-connection-grid,.setup-side,.setup-utility-grid{display:flex;flex-direction:column;align-items:stretch;gap:20px;min-width:0}
+  .setup-utility-grid>.card{width:100%;min-width:0}
+  .setup-section{margin-top:0;margin-bottom:28px}.setup-section-head h2{font-size:28px}
+  .setup-section-head .setup-eyebrow{display:none}.setup-styles{margin-top:0}
+  .card-feature{min-height:0}.card-feature:before{display:none}.card-head{align-items:center;flex-wrap:wrap}
+  .card-kicker{font-size:12px;letter-spacing:0;text-transform:none}.badge{letter-spacing:0;text-transform:none;font-size:12px}
+  label{font-size:14px;letter-spacing:0;text-transform:none}.field-grid{display:grid;grid-template-columns:minmax(0,1fr);column-gap:16px}
+  .field{min-width:0}.field-grid .span-2{grid-column:1/-1}.field-grid textarea{min-height:88px}
+  .dest{border:1px solid var(--setup-line);border-radius:10px;padding:16px;margin:16px 0;min-inline-size:0}
+  .dest legend{padding:0 6px;font-weight:700}.dest label:has(input[type=checkbox]){justify-content:space-between}
+  input[type=checkbox]{appearance:none;position:relative;flex:none;width:36px;height:20px;border:0;border-radius:99px;background:#9db4ac;margin:0 8px 0 0;padding:0;vertical-align:middle}
+  input[type=checkbox]:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:white}
+  input[type=checkbox]:checked{background:var(--setup-accent)}input[type=checkbox]:checked:after{transform:translateX(16px)}
+  .card-foot{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--setup-line)}
+  .card-foot .hint{margin:0}.card-foot button{margin-left:auto}.setup-drawer button[type=submit]{width:auto;margin-top:0}
+  button{display:inline-flex;align-items:center;justify-content:center;width:auto;gap:6px}.btn-danger-quiet{background:transparent;color:#993f39;border:1px solid #d5aaa4;padding:5px 10px}
+  .btn-danger-quiet:hover{background:#fbeae8}.gen-form{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-top:16px}
+  .gen-form .field{flex:1 1 200px}.gen-form input{margin:0}.new-key{background:#e3f2e7;border:1px solid #a0c7b1;border-radius:10px;padding:16px;margin:16px 0}
+  .new-key p{margin:0 0 10px}.new-key-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  #newkey{flex:1 1 200px;min-width:0;overflow-wrap:anywhere;background:white;padding:8px;border-radius:6px;font-size:13px}
+  .table-wrap{overflow-x:auto;margin:16px 0}.table-wrap table{width:100%;border-collapse:collapse;font-size:13px}
+  .table-wrap th,.table-wrap td{padding:8px 6px;border-bottom:1px solid var(--setup-line);text-align:left;vertical-align:middle}
+  .table-wrap th{font-size:12px;color:var(--setup-muted)}.table-wrap td.date{white-space:nowrap}.table-wrap td.action{text-align:right}.mono{font-family:ui-monospace,monospace}
+  progress{display:block;width:100%;height:5px;margin-top:6px;accent-color:var(--setup-accent)}
+  .stepper{display:flex;align-items:center;gap:12px;list-style:none;padding:0;margin:0 0 28px;font-size:13px}
+  .stepper li{flex:1;display:flex;align-items:center;gap:8px}.stepper li:after{content:"";height:2px;flex:1;background:var(--setup-line)}.stepper li:last-child:after{display:none}
+  .stepper a{color:inherit;text-decoration:none}.step-current{font-weight:750}.step-dot{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--setup-line)}
+  .step-done .step-dot{background:var(--setup-accent);border-color:var(--setup-accent);color:white}.step-current .step-dot{border-color:var(--setup-accent)}
+  @media(min-width:640px){.field-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(min-width:960px){.settings-body{display:grid;grid-template-columns:190px minmax(0,780px);gap:32px;align-items:start}.settings-nav{flex-direction:column;position:sticky;top:24px;white-space:normal;overflow:visible}}
+  @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+  ${OAUTH_CONNECTIONS_CSS}
+
 `;
 
 export function setupPage(
@@ -733,38 +779,26 @@ export function setupPage(
   const apiKeys = opts?.apiKeys ?? [];
   const newKey = opts?.newKey;
   const newKeyBox = newKey
-    ? `<div style="background:#EBF3E6;border:1px solid ${theme.primary};border-radius:8px;padding:.8rem;margin:.4rem 0 1rem">
-        <p style="color:${theme.badgeAnsweredText};font-size:.82rem;margin:0 0 .5rem;font-weight:600">⚠️ Copy this now — you won't be able to see it again.</p>
-        <code id="newkey" style="display:block;word-break:break-all;font-size:.78rem;background:${theme.paper};padding:.5rem;border-radius:6px;color:${theme.ink}">${esc(newKey)}</code>
-        <button type="button" class="secondary" style="margin-top:.5rem;width:auto;padding:.4rem .9rem" data-on-click="copyKey">Copy</button>
-      </div>`
+    ? `<div class="new-key"><p>⚠️ Copy this now — you won't be able to see it again.</p><div class="new-key-row"><code id="newkey">${esc(newKey)}</code><button type="button" class="secondary" data-on-click="copyKey">Copy</button></div></div>`
     : "";
-  const keyRows = apiKeys
-    .map(
-      (k) => `<tr style="border-bottom:1px solid ${theme.line}">
-        <td style="padding:.4rem .3rem">${esc(k.label ?? "—")}</td>
-        <td style="padding:.4rem .3rem;font-family:monospace;font-size:.76rem;color:${theme.muted}">${esc(k.key_prefix)}…</td>
-        <td style="padding:.4rem .3rem;font-size:.74rem;color:${theme.dim}">${k.created_at ? new Date(k.created_at + "Z").toLocaleDateString() : "—"}</td>
-        <td style="padding:.4rem .3rem;font-size:.74rem;color:${theme.dim}">${k.last_used_at ? "used " + new Date(k.last_used_at + "Z").toLocaleDateString() : "unused"}</td>
-        <td style="padding:.4rem .3rem;text-align:right"><form method="POST" action="${appPath(base, "/setup/keys/revoke")}" style="margin:0" data-confirm-submit="Revoke this key? Agents using it will stop working."><input type="hidden" name="key_hash" value="${esc(k.key_hash)}"><button type="submit" class="secondary" style="width:auto;padding:.25rem .6rem;font-size:.74rem;margin:0">Revoke</button></form></td>
-      </tr>`
-    )
-    .join("");
+  const keyRows = apiKeys.map((k) => `<tr>
+      <td>${esc(k.label ?? "—")}</td><td class="mono">${esc(k.key_prefix)}…</td>
+      <td class="date">${k.created_at ? setupDate(k.created_at).toLocaleDateString() : "—"}</td>
+      <td class="date">${k.last_used_at ? setupDate(k.last_used_at).toLocaleDateString() : "unused"}</td>
+      <td class="action"><form method="POST" action="${appPath(base, "/setup/keys/revoke")}" data-confirm-submit="Revoke this key? Agents using it will stop working."><input type="hidden" name="key_hash" value="${esc(k.key_hash)}"><button type="submit" class="btn-danger-quiet">Revoke</button></form></td>
+    </tr>`).join("");
   const keysList = apiKeys.length
-    ? `<details class="setup-drawer"><summary>Manage ${apiKeys.length} saved key${apiKeys.length === 1 ? "" : "s"}</summary><table style="width:100%;border-collapse:collapse;margin:12px 0">${keyRows}</table></details>`
+    ? `<div class="table-wrap"><table><thead><tr><th scope="col">Label</th><th scope="col">Key</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Actions</th></tr></thead><tbody>${keyRows}</tbody></table></div>`
     : `<p class="hint">No API keys yet.</p>`;
-  const apiKeysCard = `<div class="card">
-      <h2>API Keys</h2>
-      <div class="badge optional">CLI &amp; agents</div>
+  const apiKeysCard = `<section class="card" id="api-keys">
+      <div class="card-head"><h2>API Keys</h2><span class="badge optional">CLI &amp; agents</span></div>
       <p class="hint">Personal keys so your own Claude Code / Codex / CLI agents can send via ${editionProductName()}. Each key is shown only once.</p>
-      ${newKeyBox}
-      ${keysList}
-      <form method="POST" action="${appPath(base, "/setup/keys")}">
-        <label for="key_label">New key label</label>
-        <input id="key_label" name="label" placeholder="laptop" maxlength="60">
+      ${newKeyBox}${keysList}
+      <form class="gen-form" method="POST" action="${appPath(base, "/setup/keys")}">
+        <div class="field"><label for="key_label">New key label</label><input id="key_label" name="label" placeholder="laptop" maxlength="60"></div>
         <button type="submit">Generate API key</button>
       </form>
-    </div>`;
+    </section>`;
   const teamsChannels = opts?.teamsChannels ?? [];
   const teamsChannelsCard = teamsChannels.length ? `<article class="card teams-inclusion-card">
       <span class="card-kicker">Personal Microsoft access</span><h2>Included Teams channels</h2>
@@ -775,7 +809,7 @@ export function setupPage(
   return new Response(
     `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${editionProductName()} Setup</title>
+<title>${editionProductName()} ${status.ready ? "Settings" : "Setup"}</title>
 <style>${SETUP_CSS}</style></head>
 <body><div class="setup-shell">
   <nav class="setup-top" aria-label="Setup navigation">
@@ -784,21 +818,26 @@ export function setupPage(
   </nav>
   <section class="setup-hero" aria-labelledby="setup-title">
     <div><p class="setup-eyebrow">Your workspace, your way</p>
-      <h1 id="setup-title">Make space for good work.</h1>
+      <h1 id="setup-title">${status.ready ? "Settings" : "Get started"}</h1>
       <p>Your team has a home in ${editionProductName()}. Connect agents, choose where work lands, and add the extras that fit your day.</p>
       <div class="setup-actions"><a class="setup-action" href="${opts?.showOAuthConnections ? appPath(base, "/welcome") : appPath(base, "/workspace")}">${opts?.showOAuthConnections ? "Set up your agents" : "Open workspace"} <span aria-hidden="true">↗</span></a><a class="setup-action setup-action-secondary" href="${opts?.showOAuthConnections ? appPath(base, "/workspace") : appPath(base, "/help")}">${opts?.showOAuthConnections ? "Go to workspace" : "Explore help"}</a></div>
     </div>
     <div class="setup-diagram" aria-hidden="true"><div class="node"><span class="symbol">◉</span><span><strong>Your team</strong><small>People and projects</small></span></div><div class="node"><span class="symbol"><img src="${appPath(base, `/assets/space-icon/${opts?.brand ?? editionSlug()}`)}" alt=""></span><span><strong>${editionProductName()}</strong><small>A shared home</small></span></div><div class="node"><span class="symbol">✦</span><span><strong>Your agents</strong><small>Work in the loop</small></span></div></div>
   </section>
   ${flash}${error}
-  <div class="setup-overview" aria-label="Setup overview">
-    <div><span class="number" aria-hidden="true">01</span><div><strong>Workspace</strong><span>Ready for your team</span></div></div>
-    <div><span class="number" aria-hidden="true">02</span><div><strong>Delivery</strong><span>${status.microsoft365.configured ? "Microsoft 365 connected" : "Connect when you need it"}</span></div></div>
-    <div><span class="number" aria-hidden="true">03</span><div><strong>Audio</strong><span>${status.commute.configured ? "Voices connected" : "Optional for briefings"}</span></div></div>
-  </div>
+  <div class="settings-body">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <a href="#microsoft365">Microsoft 365</a><a href="#audio">Audio briefings</a><a href="#notifications">iOS notifications</a><a href="#account-heading">Your account</a><a href="#api-keys">API Keys</a>${opts?.showOAuthConnections ? '<a href="#connected-apps">Connected apps</a>' : ""}<a href="#document-styles">Document styles</a>
+    </nav>
+    <main class="settings-main">
+    ${!status.ready && canEdit ? `<ol class="stepper" aria-label="Setup progress">
+      <li class="${status.microsoft365.configured ? "step-done" : "step-current"}"><span class="step-dot" aria-hidden="true">${status.microsoft365.configured ? "✓" : "1"}</span><a href="#microsoft365">Microsoft 365</a></li>
+      <li class="${status.commute.configured ? "step-done" : status.microsoft365.configured ? "step-current" : ""}"><span class="step-dot" aria-hidden="true">${status.commute.configured ? "✓" : "2"}</span><a href="#audio">Audio voices</a></li>
+      <li><span class="step-dot" aria-hidden="true">3</span><span>Ready</span></li>
+    </ol>` : ""}
   <section class="setup-section" aria-labelledby="connections-heading">
     <header class="setup-section-head"><div><p class="setup-eyebrow">01 / Connections</p><h2 id="connections-heading">Choose where work goes.</h2><p>Shared delivery settings belong to this server. Your personal agents and app connections stay tied to your own account.</p></div></header>
-    <div class="setup-connection-grid"><article class="card card-feature">
+    <div class="setup-connection-grid"><article class="card card-feature" id="microsoft365">
       <div class="card-head"><div><span class="card-kicker">Shared delivery</span><h2>Microsoft 365</h2></div><span class="badge ${status.microsoft365.configured ? status.microsoft365.legacy ? "next" : "connected" : "next"}">${m365State}</span></div>
       <p class="card-intro">Send ${editionProductName()} work to Teams, SharePoint, or OneDrive. An owner sets this up once for the server.</p>
       ${outputNames.length ? `<div class="card-meta">${outputNames.map((name) => `<span>${name}</span>`).join("")}</div>` : ""}
@@ -809,50 +848,55 @@ export function setupPage(
       <form method="POST" action="${appPath(base, "/setup")}" autocomplete="off">
         <input type="hidden" name="type" value="microsoft365">
         <p class="hint">Shared credentials are write-only. Enter them again before saving changes to this connection.</p>
-        <label for="tenant_id">Tenant ID</label>
-        <input id="tenant_id" name="tenant_id" placeholder="guid" ${m365Disabled ? "disabled" : ""} required>
-        <label for="client_id">Client ID</label>
-        <input id="client_id" name="client_id" placeholder="guid" ${m365Disabled ? "disabled" : ""} required>
-        <label for="client_secret">Client secret</label>
-        <input id="client_secret" name="client_secret" type="password" ${m365Disabled ? "disabled" : ""} required>
-        <label for="refresh_token">Refresh token</label>
-        <textarea id="refresh_token" name="refresh_token" ${m365Disabled ? "disabled" : ""} required></textarea>
+        <div class="field-grid">
+        <div class="field"><label for="tenant_id">Tenant ID</label>
+        <input id="tenant_id" name="tenant_id" placeholder="guid" ${m365Disabled ? "disabled" : ""} required></div>
+        <div class="field"><label for="client_id">Client ID</label>
+        <input id="client_id" name="client_id" placeholder="guid" ${m365Disabled ? "disabled" : ""} required></div>
+        <div class="field"><label for="client_secret">Client secret</label>
+        <input id="client_secret" name="client_secret" type="password" ${m365Disabled ? "disabled" : ""} required></div>
+        <div class="field span-2"><label for="refresh_token">Refresh token</label>
+        <textarea id="refresh_token" name="refresh_token" ${m365Disabled ? "disabled" : ""} required></textarea></div>
 
-        <h3>Teams</h3>
+        </div>
+        <fieldset class="dest"><legend>Teams</legend>
         <label><input id="teams_enabled" type="checkbox" name="teams_enabled" value="on" ${enabledOutputs.has("teams") ? "checked" : ""}> Enable Teams channel posting</label>
-        <div id="teams-fields" ${enabledOutputs.has("teams") ? "" : "hidden"}>
-        <label for="teams_team_id">Team ID</label>
-        <input id="teams_team_id" name="teams_team_id" placeholder="Microsoft team GUID" data-required="true" ${enabledOutputs.has("teams") ? "required" : "disabled"}>
-        <label for="teams_channel_id">Channel ID</label>
-        <input id="teams_channel_id" name="teams_channel_id" placeholder="19:…@thread.tacv2" data-required="true" ${enabledOutputs.has("teams") ? "required" : "disabled"}>
+        <div class="field-grid" id="teams-fields" ${enabledOutputs.has("teams") ? "" : "hidden"}>
+        <div class="field"><label for="teams_team_id">Team ID</label>
+        <input id="teams_team_id" name="teams_team_id" placeholder="Microsoft team GUID" data-required="true" ${enabledOutputs.has("teams") ? "required" : "disabled"}></div>
+        <div class="field"><label for="teams_channel_id">Channel ID</label>
+        <input id="teams_channel_id" name="teams_channel_id" placeholder="19:…@thread.tacv2" data-required="true" ${enabledOutputs.has("teams") ? "required" : "disabled"}></div>
         <p class="hint">Get IDs: right-click channel in Teams > Get link > extract groupId and channel from URL.</p>
         </div>
 
-        <h3>SharePoint</h3>
+        </fieldset>
+        <fieldset class="dest"><legend>SharePoint</legend>
         <label><input id="sharepoint_enabled" type="checkbox" name="sharepoint_enabled" value="on" ${enabledOutputs.has("sharepoint") ? "checked" : ""}> Enable SharePoint document uploads</label>
-        <div id="sharepoint-fields" ${enabledOutputs.has("sharepoint") ? "" : "hidden"}>
-        <label for="sharepoint_site_id">Site ID</label>
-        <input id="sharepoint_site_id" name="sharepoint_site_id" placeholder="SharePoint site ID" ${enabledOutputs.has("sharepoint") ? "" : "disabled"}>
-        <label for="sharepoint_drive_id">Document library Drive ID</label>
-        <input id="sharepoint_drive_id" name="sharepoint_drive_id" placeholder="Document library ID" data-required="true" ${enabledOutputs.has("sharepoint") ? "required" : "disabled"}>
-        <label for="sharepoint_folder">Folder (optional)</label>
-        <input id="sharepoint_folder" name="sharepoint_folder" placeholder="${editionProductName()}/Docs" ${enabledOutputs.has("sharepoint") ? "" : "disabled"}>
+        <div class="field-grid" id="sharepoint-fields" ${enabledOutputs.has("sharepoint") ? "" : "hidden"}>
+        <div class="field"><label for="sharepoint_site_id">Site ID</label>
+        <input id="sharepoint_site_id" name="sharepoint_site_id" placeholder="SharePoint site ID" ${enabledOutputs.has("sharepoint") ? "" : "disabled"}></div>
+        <div class="field"><label for="sharepoint_drive_id">Document library Drive ID</label>
+        <input id="sharepoint_drive_id" name="sharepoint_drive_id" placeholder="Document library ID" data-required="true" ${enabledOutputs.has("sharepoint") ? "required" : "disabled"}></div>
+        <div class="field"><label for="sharepoint_folder">Folder (optional)</label>
+        <input id="sharepoint_folder" name="sharepoint_folder" placeholder="${editionProductName()}/Docs" ${enabledOutputs.has("sharepoint") ? "" : "disabled"}></div>
         </div>
 
-        <h3>OneDrive</h3>
+        </fieldset>
+        <fieldset class="dest"><legend>OneDrive</legend>
         <label><input id="onedrive_enabled" type="checkbox" name="onedrive_enabled" value="on" ${enabledOutputs.has("onedrive") ? "checked" : ""}> Enable OneDrive file uploads</label>
-        <div id="onedrive-fields" ${enabledOutputs.has("onedrive") ? "" : "hidden"}>
-        <label for="onedrive_drive_id">Drive ID</label>
-        <input id="onedrive_drive_id" name="onedrive_drive_id" placeholder="OneDrive ID" data-required="true" ${enabledOutputs.has("onedrive") ? "required" : "disabled"}>
-        <label for="onedrive_folder">Folder (optional)</label>
-        <input id="onedrive_folder" name="onedrive_folder" placeholder="${editionProductName()}/Docs" ${enabledOutputs.has("onedrive") ? "" : "disabled"}>
+        <div class="field-grid" id="onedrive-fields" ${enabledOutputs.has("onedrive") ? "" : "hidden"}>
+        <div class="field"><label for="onedrive_drive_id">Drive ID</label>
+        <input id="onedrive_drive_id" name="onedrive_drive_id" placeholder="OneDrive ID" data-required="true" ${enabledOutputs.has("onedrive") ? "required" : "disabled"}></div>
+        <div class="field"><label for="onedrive_folder">Folder (optional)</label>
+        <input id="onedrive_folder" name="onedrive_folder" placeholder="${editionProductName()}/Docs" ${enabledOutputs.has("onedrive") ? "" : "disabled"}></div>
         </div>
 
-        <button type="submit" ${m365Disabled ? "disabled" : ""} style="margin-top:1rem">Save Microsoft 365 settings</button>
+        </fieldset>
+        <footer class="card-foot">${status.microsoft365.updated_at ? `<p class="hint">Last saved ${setupDate(status.microsoft365.updated_at).toLocaleString()}</p>` : ""}<button type="submit" ${m365Disabled ? "disabled" : ""}>Save Microsoft 365 settings</button></footer>
       </form></details>` : ""}
-      ${status.microsoft365.updated_at ? '<p class="hint" style="margin:17px 0 0">Last saved ' + new Date(status.microsoft365.updated_at + "Z").toLocaleString() + '</p>' : ""}
+      ${!canEdit && status.microsoft365.updated_at ? `<p class="hint">Last saved ${setupDate(status.microsoft365.updated_at).toLocaleString()}</p>` : ""}
     </article>
-    <div class="setup-side"><article class="card audio-card ${commuteDisabled ? "is-locked" : ""}">
+    <div class="setup-side"><article class="card audio-card ${commuteDisabled ? "is-locked" : ""}" id="audio">
       <div class="card-head"><div><span class="card-kicker">Listen back</span><h2>Audio briefings</h2></div><span class="badge ${status.commute.configured ? "connected" : commuteDisabled ? "locked" : "next"}">${commuteState}</span></div>
       <p class="card-intro">Turn research and documents into spoken updates with a voice you choose.</p>
       ${commuteNotice ? `<p class="next-tip">${commuteNotice}</p>` : ""}
@@ -860,51 +904,51 @@ export function setupPage(
       ${canEdit && !commuteDisabled ? `
       <form method="POST" action="${appPath(base, "/setup")}">
         <input type="hidden" name="type" value="commute">
-        <label for="openai_api_key">OpenAI API key</label>
-        <input id="openai_api_key" name="openai_api_key" type="password" placeholder="sk-..." ${commuteDisabled ? "disabled" : ""} required>
+        <div class="field"><label for="openai_api_key">OpenAI API key</label>
+        <input id="openai_api_key" name="openai_api_key" type="password" placeholder="sk-..." ${commuteDisabled ? "disabled" : ""} required></div>
         <p class="hint">OpenAI is still used for the research pass and the final spoken script.</p>
-        <label for="tts_provider">Narration provider</label>
+        <div class="field"><label for="tts_provider">Narration provider</label>
         <select id="tts_provider" name="tts_provider" ${commuteDisabled ? "disabled" : ""} data-on-change="toggleTts">
           <option value="openai" selected>OpenAI</option>
           <option value="elevenlabs">ElevenLabs</option>
           <option value="gemini">Google Gemini</option>
-        </select>
+        </select></div>
         <div id="openai-fields">
-          <label for="voice">OpenAI voice</label>
-          <input id="voice" name="voice" placeholder="sage" value="sage" ${commuteDisabled ? "disabled" : ""}>
-          <label for="model">OpenAI speech model</label>
-          <input id="model" name="model" placeholder="${COMMUTE_SPEECH_MODEL}" value="${COMMUTE_SPEECH_MODEL}" ${commuteDisabled ? "disabled" : ""}>
+          <div class="field"><label for="voice">OpenAI voice</label>
+          <input id="voice" name="voice" placeholder="sage" value="sage" ${commuteDisabled ? "disabled" : ""}></div>
+          <div class="field"><label for="model">OpenAI speech model</label>
+          <input id="model" name="model" placeholder="${COMMUTE_SPEECH_MODEL}" value="${COMMUTE_SPEECH_MODEL}" ${commuteDisabled ? "disabled" : ""}></div>
         </div>
         <div id="elevenlabs-fields" style="display:none">
-          <label for="elevenlabs_api_key">ElevenLabs API key</label>
-          <input id="elevenlabs_api_key" name="elevenlabs_api_key" type="password" placeholder="sk_..." ${commuteDisabled ? "disabled" : ""}>
-          <label for="elevenlabs_voice_id">ElevenLabs voice ID</label>
-          <input id="elevenlabs_voice_id" name="elevenlabs_voice_id" placeholder="voice id" ${commuteDisabled ? "disabled" : ""}>
-          <label for="elevenlabs_model">ElevenLabs model</label>
-          <input id="elevenlabs_model" name="elevenlabs_model" placeholder="eleven_v4" value="eleven_v4" ${commuteDisabled ? "disabled" : ""}>
+          <div class="field"><label for="elevenlabs_api_key">ElevenLabs API key</label>
+          <input id="elevenlabs_api_key" name="elevenlabs_api_key" type="password" placeholder="sk_..." ${commuteDisabled ? "disabled" : ""}></div>
+          <div class="field"><label for="elevenlabs_voice_id">ElevenLabs voice ID</label>
+          <input id="elevenlabs_voice_id" name="elevenlabs_voice_id" placeholder="voice id" ${commuteDisabled ? "disabled" : ""}></div>
+          <div class="field"><label for="elevenlabs_model">ElevenLabs model</label>
+          <input id="elevenlabs_model" name="elevenlabs_model" placeholder="eleven_v4" value="eleven_v4" ${commuteDisabled ? "disabled" : ""}></div>
         </div>
         <div id="gemini-fields" style="display:none">
-          <label for="gemini_api_key">Gemini API key</label>
-          <input id="gemini_api_key" name="gemini_api_key" type="password" placeholder="AIza..." ${commuteDisabled ? "disabled" : ""}>
-          <label for="gemini_voice">Gemini voice</label>
-          <input id="gemini_voice" name="gemini_voice" placeholder="Kore" value="Kore" ${commuteDisabled ? "disabled" : ""}>
-          <label for="gemini_model">Gemini speech model</label>
-          <input id="gemini_model" name="gemini_model" placeholder="gemini-2.5-flash-preview-tts" value="gemini-2.5-flash-preview-tts" ${commuteDisabled ? "disabled" : ""}>
-          <label for="gemini_language_code">Gemini language code</label>
-          <input id="gemini_language_code" name="gemini_language_code" placeholder="en-US" value="en-US" ${commuteDisabled ? "disabled" : ""}>
+          <div class="field"><label for="gemini_api_key">Gemini API key</label>
+          <input id="gemini_api_key" name="gemini_api_key" type="password" placeholder="AIza..." ${commuteDisabled ? "disabled" : ""}></div>
+          <div class="field"><label for="gemini_voice">Gemini voice</label>
+          <input id="gemini_voice" name="gemini_voice" placeholder="Kore" value="Kore" ${commuteDisabled ? "disabled" : ""}></div>
+          <div class="field"><label for="gemini_model">Gemini speech model</label>
+          <input id="gemini_model" name="gemini_model" placeholder="gemini-2.5-flash-preview-tts" value="gemini-2.5-flash-preview-tts" ${commuteDisabled ? "disabled" : ""}></div>
+          <div class="field"><label for="gemini_language_code">Gemini language code</label>
+          <input id="gemini_language_code" name="gemini_language_code" placeholder="en-US" value="en-US" ${commuteDisabled ? "disabled" : ""}></div>
         </div>
-        <label for="script_model">Script model</label>
-        <input id="script_model" name="script_model" placeholder="${COMMUTE_SCRIPT_MODEL}" value="${COMMUTE_SCRIPT_MODEL}" ${commuteDisabled ? "disabled" : ""}>
-        <label for="speech_instructions">Speech style</label>
-        <textarea id="speech_instructions" name="speech_instructions" ${commuteDisabled ? "disabled" : ""}>Speak like a warm, thoughtful podcast host. Use natural pacing, small pauses, understated emphasis, and a calm reflective tone. Avoid sounding like a customer support agent, announcer, or screen reader.</textarea>
+        <div class="field"><label for="script_model">Script model</label>
+        <input id="script_model" name="script_model" placeholder="${COMMUTE_SCRIPT_MODEL}" value="${COMMUTE_SCRIPT_MODEL}" ${commuteDisabled ? "disabled" : ""}></div>
+        <div class="field span-2"><label for="speech_instructions">Speech style</label>
+        <textarea id="speech_instructions" name="speech_instructions" ${commuteDisabled ? "disabled" : ""}>Speak like a warm, thoughtful podcast host. Use natural pacing, small pauses, understated emphasis, and a calm reflective tone. Avoid sounding like a customer support agent, announcer, or screen reader.</textarea></div>
         <p class="hint">${editionProductName()} now writes a research memo, then a spoken script, then hands narration to OpenAI, ElevenLabs, or Gemini.</p>
-        <label for="minutes">Minutes</label>
-        <input id="minutes" name="minutes" type="number" min="1" max="10" value="3" ${commuteDisabled ? "disabled" : ""} required>
-        <button type="submit" ${commuteDisabled ? "disabled" : ""}>Save audio voice settings</button>
+        <div class="field"><label for="minutes">Minutes</label>
+        <input id="minutes" name="minutes" type="number" min="1" max="10" value="3" ${commuteDisabled ? "disabled" : ""} required></div>
+        <footer class="card-foot">${status.commute.updated_at ? `<p class="hint">Last saved ${setupDate(status.commute.updated_at).toLocaleString()}</p>` : ""}<button type="submit" ${commuteDisabled ? "disabled" : ""}>Save audio voice settings</button></footer>
       </form></details>` : !canEdit ? '<p class="next-tip">Only a server owner or admin can change audio settings.</p>' : ""}
-      ${status.commute.updated_at ? `<p class="hint" style="margin:15px 0 0">Last saved ${new Date(status.commute.updated_at + "Z").toLocaleString()}</p>` : ""}
+      ${!canEdit && status.commute.updated_at ? `<p class="hint">Last saved ${setupDate(status.commute.updated_at).toLocaleString()}</p>` : ""}
     </article>
-    <article class="card push-card">
+    <article class="card push-card" id="notifications">
       <div class="card-head"><div><span class="card-kicker">On your device</span><h2>iOS notifications</h2></div><span class="badge ${status.push.apns_configured ? "connected" : "unavailable"}">${status.push.apns_configured ? "Ready" : "Unavailable"}</span></div>
       <p class="card-intro">${status.push.apns_configured
         ? `APNs credentials are set. ${status.push.device_count} iOS device${status.push.device_count !== 1 ? "s" : ""} registered.`
@@ -917,9 +961,11 @@ export function setupPage(
     ${apiKeysCard}
     ${opts?.showOAuthConnections ? oauthConnectionsPanel() : ""}
   </div></section>
-  <details class="setup-styles"><summary>Explore document styles <span class="hint">A voice and visual language for every publication</span></summary><div class="setup-styles-content"><p>Agents choose a style for published documents. Each preview shows the type, palette, and writing voice.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:1rem">
+  <details class="setup-styles" id="document-styles"><summary>Explore document styles <span class="hint">A voice and visual language for every publication</span></summary><div class="setup-styles-content"><p>Agents choose a style for published documents. Each preview shows the type, palette, and writing voice.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:1rem">
     ${styleGalleryCards()}
   </div></div></details>
+    </main>
+  </div>
 </div>
 <script nonce="${nonce}">
 ${clientBase(base)}

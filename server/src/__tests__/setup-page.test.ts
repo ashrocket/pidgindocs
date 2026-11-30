@@ -43,3 +43,40 @@ describe('setup page permissions and independent connections', () => {
     expect(html).not.toContain('setup-brand-mark" aria-hidden="true">D');
   });
 });
+
+describe('settings sections', () => {
+  it('keeps section links, personal actions and extension cards within a mounted workspace', async () => {
+    const html = await setupPage(status, {
+      base: '/member', showOAuthConnections: true,
+      accountSections: ['<article id="edition-card">Edition account tools</article>'],
+      newKey: '<copy-once>',
+      apiKeys: [{ label: '<laptop>', key_prefix: 'prefix', key_hash: '<hash>', created_at: '2026-11-30T12:00:00Z', last_used_at: null }],
+    }).text();
+    expect(html).toContain('class="settings-nav"');
+    for (const id of ['microsoft365', 'audio', 'notifications', 'api-keys', 'connected-apps', 'document-styles']) {
+      expect(html).toContain(`href="#${id}"`);
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).toContain('id="edition-card"');
+    expect(html).toContain('action="/member/setup/keys"');
+    expect(html).toContain('action="/member/setup/keys/revoke"');
+    expect(html).toContain('data-on-click="copyKey"');
+    expect(html).toContain('data-confirm-submit="Revoke this key?');
+    expect(html).toContain('data-on-change="toggleTts"');
+    expect(html).not.toMatch(/\son(?:click|change|submit)=/);
+    expect(html).toContain('&lt;copy-once&gt;');
+    expect(html).toContain('&lt;laptop&gt;');
+    expect(html).not.toContain('Invalid Date');
+  });
+
+  it('shows progress only during owner setup and keeps completed settings compact', async () => {
+    expect(await setupPage(status).text()).toContain('class="stepper"');
+    expect(await setupPage(status, { canEdit: false }).text()).not.toContain('class="stepper"');
+    const ready = { ...status, ready: true, currentStep: 'done' as const,
+      microsoft365: { configured: true }, commute: { configured: true } };
+    const html = await setupPage(ready).text();
+    expect(html).toContain('<h1 id="setup-title">Settings</h1>');
+    expect(html).not.toContain('class="stepper"');
+    expect(html).not.toContain('href="#connected-apps"');
+  });
+});
