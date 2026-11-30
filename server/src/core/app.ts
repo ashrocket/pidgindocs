@@ -561,7 +561,7 @@ export const coreRouter = {
       // Interactive document viewer — /idoc/:id (scripts run, strict CSP)
       const idocMatch = path.match(/^\/idoc\/([a-f0-9-]+)$/);
       if (idocMatch && method === "GET") {
-        return await handleGetInteractiveDoc(request, env, idocMatch[1], ctx);
+        return await handleGetInteractiveDoc(request, env, idocMatch[1], ctx, editionReaderLabels());
       }
 
       // Artifacts — versioned, self-contained pages at /a/:id.
