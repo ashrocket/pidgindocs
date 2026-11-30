@@ -166,6 +166,7 @@ const SHELL_JS = String.raw`
   var KIND_LABEL = { doc: "Doc", artifact: "Artifact", message: "Post", runbook: "Runbook", audio: "Audio", run: "Run", help: "Help" };
   var GOTO = [
     { label: "Workspace", url: "${routePath("/workspace")}", kw: "projects" },
+    { label: "Handoffs", url: "${routePath("/workspace?view=handoffs")}", kw: "handover outcome next steps agents" },
     { label: "Runbooks", url: "${routePath("/runbooks")}", kw: "guides" },
     { label: "Get started", url: "${routePath("/welcome")}", kw: "welcome onboarding setup checklist connect agents key", tenant: true },
     { label: "Agent homebase", url: "${routePath("/agents")}", kw: "agents providers workforce catalog", tenant: true },
