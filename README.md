@@ -16,6 +16,10 @@ The project website is a static site in [site/](site/README.md). Check it with `
 
 ## Self-hosting
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ashrocket/pidgindocs/tree/main/server)
+
+The button installs the open-source Worker in your own Cloudflare account. It uses the `server/` template, creates the required resources, and asks for your owner address, API key and deployment URL. See [the installation guide](INSTALL.md) for email setup and verification.
+
 The server uses Cloudflare Workers, D1, R2, KV, Queues, and a Durable Object. Start with [INSTALL.md](INSTALL.md). The portable template is `server/wrangler.toml`; it contains example values only. Create your own Cloudflare resources and secrets before deployment.
 
 ## Shell client
