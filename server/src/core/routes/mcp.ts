@@ -1,4 +1,6 @@
 import { updateMessagePriority } from "../messages/priority";
+import { ArtifactInvitationError, createArtifactInvitation } from '../artifacts/invitations';
+import { invitationCatalogs } from '../artifacts/invitation-i18n';
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
@@ -456,11 +458,12 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_share_artifact",
     description:
-      "Get a shareable link for an artifact: public artifacts return their page URL; private ones return a one-hour signed link. To change visibility or pin the version viewers see, republish or PATCH via pidgin_publish_artifact/HTTP.",
+      "Get a shareable link for an artifact. Public artifacts return their page URL; private ones return a one-hour signed link. With recipient_email, email a private personal artifact invitation to that address: each link expires in one hour, and an expired link can request a fresh email to the same recipient for seven days from the original invitation. Resends never extend that deadline. Only supply recipient_email when the user has authorized sending the invitation. To change visibility or pin the version viewers see, republish or PATCH via pidgin_publish_artifact/HTTP.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", minLength: 1 },
+        recipient_email: { type: "string", maxLength: 254, description: "Send an email invitation to this recipient (private personal artifacts only). Omit to generate a link without sending email or enabling resend." },
       },
       required: ["id"],
       additionalProperties: false,
@@ -1559,6 +1562,15 @@ async function callTool(
       const row = await getArtifactById(env, idArg);
       if (!row || !await canReadResource(env, userId, row)) {
         return toolResult(`Artifact ${idArg} was not found.`, { id: idArg, found: false }, true);
+      }
+      if (Object.hasOwn(args, 'recipient_email')) {
+        try {
+          const data = await createArtifactInvitation(env, row, userId, args.recipient_email, 'en');
+          return toolResult('Emailed a one-hour artifact link. Expired links can be re-emailed to the original recipient for seven days from this invitation.', data);
+        } catch (error) {
+          if (error instanceof ArtifactInvitationError) return toolResult(invitationCatalogs.en[error.code], { error: invitationCatalogs.en[error.code] }, true);
+          throw error;
+        }
       }
       if (row.team_id && row.sharing !== "shared") return toolResult("Publish to team before sharing this private artifact link.", { id: idArg, sharing: "private" }, true);
       const link = await artifactLink(env, idArg);

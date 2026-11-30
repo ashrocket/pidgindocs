@@ -802,7 +802,7 @@ export async function verifyArtifactToken(
   token: string,
   secret: string
 ): Promise<boolean> {
-  if (Date.now() > expiresAt) return false;
+  if (Date.now() >= expiresAt) return false;
   const expected = await signArtifactToken(id, expiresAt, secret);
   if (token.length !== expected.length) return false;
   let mismatch = 0;
