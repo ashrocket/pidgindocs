@@ -36,8 +36,8 @@ function signingData(id: string, proof: Omit<Proof, 'token'>) {
   // This domain cannot be replayed as a legacy artifact token, embed token, or document token.
   return new TextEncoder().encode(`artifact-invitation:${id}:${proof.invite}:${proof.expires}:${proof.nonce}`);
 }
-async function newLink(env: Env, invitation: Invitation) {
-  const expiresAt = Date.now() + HOUR;
+async function newLink(env: Env, invitation: Invitation, issuedAt = Date.now()) {
+  const expiresAt = issuedAt + HOUR;
   const fields = { invite: invitation.id, expires: String(expiresAt), nonce: crypto.randomUUID() };
   const signature = await crypto.subtle.sign('HMAC', await key(env), signingData(invitation.artifact_id, fields));
   const token = [...new Uint8Array(signature)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -108,17 +108,23 @@ export async function verifyArtifactInvitation(env: Env, artifactId: string, val
 
 export type RenewalState = 'sent' | 'ended' | 'cooldown' | 'failed' | 'active';
 export async function renewArtifactInvitation(env: Env, verified: VerifiedInvitation): Promise<RenewalState> {
-  const now = Date.now(), { invitation, expiresAt } = verified;
+  let now = Date.now();
+  const { invitation, expiresAt } = verified;
   if (now >= invitation.renew_until_ms) return 'ended';
   if (now < expiresAt) return 'active';
   await assertTenantWritable(env);
+  now = Date.now();
+  if (now >= invitation.renew_until_ms) return 'ended';
   // Conditional D1 update is the per-invitation send claim. Concurrent clicks cannot both send.
   // A failure keeps the cooldown, including an uncertain provider response.
   const claimed = await env.DB.prepare(`UPDATE artifact_share_invitations SET last_attempt_at_ms=?
     WHERE id=? AND renew_until_ms>? AND last_attempt_at_ms<=? RETURNING id`)
     .bind(now, invitation.id, now, now - COOLDOWN).first();
+  const issuedAt = Date.now();
+  if (issuedAt >= invitation.renew_until_ms) return 'ended';
   if (!claimed) return 'cooldown';
-  const link = await newLink(env, invitation);
+  const link = await newLink(env, invitation, issuedAt);
+  if (Date.now() >= invitation.renew_until_ms) return 'ended';
   try { await deliver(env, invitation, link.url); return 'sent'; }
   catch (error) { if (error instanceof ArtifactInvitationError) return 'failed'; throw error; }
 }

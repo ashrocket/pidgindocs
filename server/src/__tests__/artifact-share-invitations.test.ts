@@ -127,6 +127,35 @@ describe('recipient-bound artifact invitations', () => {
     expect(data.renew_until).toBe((now + week) / 1000);
   });
 
+  it.each(['policy', 'database'])('does not send if the %s await crosses the seven-day cutoff', async stage => {
+    const f = await fixture(), first = await issued(f);
+    now = start + week - 1;
+    if (stage === 'policy') installEditionHooks({ assertWritable: async () => { now += 10; } });
+    else {
+      const db = f.env.DB;
+      const proxy = <T extends object>(target: T, overrides: Record<string, unknown>): T => new Proxy(target, {
+        get(object, property) {
+          if (Object.hasOwn(overrides, property)) return Reflect.get(overrides, property);
+          const value = Reflect.get(object, property);
+          return typeof value === 'function' ? value.bind(object) : value;
+        },
+      });
+      f.env = { ...f.env, DB: proxy(db, { prepare: (sql: string) => {
+        const statement = db.prepare(sql);
+        return !sql.startsWith('UPDATE artifact_share_invitations') ? statement : proxy(statement, {
+          bind: (...values: unknown[]) => {
+            const bound = statement.bind(...values);
+            return proxy(bound, { first: async () => { const result = await bound.first(); now += 10; return result; } });
+          },
+        });
+      } }) };
+    }
+    const result = await resend(f, first.url);
+    expect(result.status).toBe(410);
+    expect(await result.text()).toContain('Ask the sender to invite you again.');
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
   it('cannot redirect mail, alter the expiry, or use the invitation for another artifact', async () => {
     const f = await fixture(), first = await issued(f);
     now += hour;
