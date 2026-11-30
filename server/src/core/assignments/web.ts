@@ -2,10 +2,39 @@ import { assignmentCatalogs } from "./i18n";
 import { editionWireFormat } from "../edition-hooks";
 
 export const AUDIO_REPLY_CSS = `
-.agent-reply{margin-top:1rem;border-top:1px solid var(--line,#dedad5);padding-top:.8rem}.agent-reply summary{cursor:pointer;font-weight:600;min-height:40px}.agent-reply label{display:block;margin:.7rem 0 .25rem}.agent-reply textarea,.agent-reply select{width:100%;font:inherit;border:1px solid var(--line,#aaa);border-radius:8px;padding:.6rem;background:var(--paper,white);color:inherit}.agent-reply textarea{min-height:6rem}.agent-reply button{font:inherit;min-height:44px;border:1px solid var(--line,#aaa);border-radius:8px;padding:.5rem .8rem;cursor:pointer;background:var(--paper,white);color:inherit}.agent-reply button:disabled{opacity:.5;cursor:default}.agent-reply-controls{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}.agent-reply-status{font-size:.9rem}.agent-reply-item{padding:.8rem 0;border-top:1px solid var(--line,#dedad5)}.agent-reply-item p{white-space:pre-wrap;overflow-wrap:anywhere}.agent-reply small{display:block;color:var(--muted,#625d59)}.agent-reply :focus-visible{outline:2px solid var(--accent,#746052);outline-offset:2px}.agent-reply audio{width:100%;margin-top:.6rem}
-.agent-reply audio[hidden]{display:none}
+.agent-reply{margin-top:1.5rem;border-top:1px solid var(--line,#c6d9d6);padding-top:.75rem;color:var(--ink,inherit)}
+.agent-reply [hidden]{display:none}
+.agent-reply summary{cursor:pointer;font-size:.875rem;line-height:1.5;font-weight:600;min-height:2.75rem;padding:.6875rem 0;color:var(--accent,#246361)}
+.agent-reply-form{display:grid;gap:1.25rem;margin-top:.75rem}
+.agent-reply-field{display:grid;gap:.5rem;min-width:0}
+.agent-reply label{display:block;margin:0;font-size:.8125rem;line-height:1.5;font-weight:600;color:var(--muted,#506968)}
+.agent-reply input,.agent-reply textarea,.agent-reply select{box-sizing:border-box;width:100%;min-width:0;min-height:2.75rem;font:inherit;font-size:1rem;line-height:1.5;border:1px solid var(--line,#c6d9d6);border-radius:var(--control-radius,.75rem);padding:.625rem .75rem;background:var(--paper,white);color:inherit;caret-color:var(--primary,#2c6362)}
+.agent-reply textarea{min-height:6.5rem;resize:vertical}
+.agent-reply :is(input,textarea,select):hover:not(:disabled){border-color:var(--muted,#506968)}
+.agent-reply-routing{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.25rem}
+.agent-reply-connection small{margin-top:.5rem}
+.agent-reply-setup{margin:0;border-top:1px solid var(--line,#c6d9d6);padding-top:.5rem}
+.agent-reply-setup-body{display:grid;gap:1.25rem;padding-top:.75rem}
+.agent-reply-setup-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem}
+.agent-reply a{color:var(--accent,#246361);font-size:.875rem;text-underline-offset:.2em}
+.agent-reply-setup-actions a{display:inline-flex;align-items:center;min-height:2.75rem}
+.agent-reply button{font:inherit;font-size:.875rem;line-height:1.4;font-weight:600;min-height:2.75rem;border:1px solid var(--line,#c6d9d6);border-radius:var(--control-radius,.75rem);padding:.625rem 1rem;cursor:pointer;background:var(--paper,white);color:var(--accent,#246361)}
+.agent-reply button:hover:not(:disabled){background:var(--sand,#eaf2f2);border-color:var(--accent,#246361)}
+.agent-reply button:active:not(:disabled){background:var(--line,#c6d9d6)}
+.agent-reply button[type=submit]{margin-inline-start:auto;background:var(--primary,#2c6362);border-color:var(--primary,#2c6362);color:white}
+.agent-reply button[type=submit]:hover:not(:disabled){background:var(--primary-deep,#204d4c);border-color:var(--primary-deep,#204d4c)}
+.agent-reply button:disabled{opacity:.5;cursor:default}
+.agent-reply-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem}
+.agent-reply-help{display:grid;gap:.375rem}
+.agent-reply-status{font-size:.875rem;line-height:1.6;margin:1rem 0}
+.agent-reply-status:empty{display:none}
+.agent-reply-item{padding:1rem 0;border-top:1px solid var(--line,#c6d9d6);font-size:.875rem;line-height:1.6}
+.agent-reply-item p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}
+.agent-reply small{display:block;max-width:65ch;color:var(--muted,#506968);font-size:.8125rem;line-height:1.6;overflow-wrap:anywhere}
+.agent-reply :focus-visible{outline:2px solid var(--accent,#246361);outline-offset:3px}
+.agent-reply audio{width:100%;margin-top:0}
+@media(max-width:640px){.agent-reply-routing{grid-template-columns:minmax(0,1fr)}}
 `;
-
 /** Installs a reusable composer; all user content is assigned with textContent. */
 export function audioReplyScript(base = ""): string {
   return `window.AudioReplyConfig=${JSON.stringify({base,catalogs:assignmentCatalogs,contentAttribute:`data-${editionWireFormat().slug}-content`}).replace(/</g,"\\u003c")};\n` + String.raw`
@@ -16,19 +45,22 @@ export function audioReplyScript(base = ""): string {
   function el(tag,text){var node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
   function button(text){var node=el('button',t(text));node.type='button';return node;}
   function api(path,init){return fetch(config.base+path,Object.assign({credentials:'same-origin',headers:{Accept:'application/json'}},init||{})).then(function(r){return r.json().then(function(b){if(!r.ok||!b.ok){var error=new Error('request');error.status=r.status;throw error;}return b.data;});});}
-  window.AudioReplies={mount:function(container,id,player){
+  window.AudioReplies={isEditing:function(container){var box=container.querySelector('.agent-reply');return !!(box&&box.audioReplyPending&&box.audioReplyPending());},mount:function(container,id,player){
     var box=el('details');box.className='agent-reply';box.appendChild(el('summary',t('Reply to your agent')));
     var form=el('form'),text=el('textarea'),agents=el('select'),target=el('select'),uid='reply-'+crypto.randomUUID();
-    function label(control,key,parent){control.id=uid+'-'+key.replace(/\s/g,'-');var l=el('label',t(key));l.htmlFor=control.id;(parent||form).append(l,control);return l;}
+    form.className='agent-reply-form';
+    function label(control,key,parent){control.id=uid+'-'+key.replace(/\s/g,'-');var l=el('label',t(key)),field=el('div');field.className='agent-reply-field';l.htmlFor=control.id;field.append(l,control);(parent||form).appendChild(field);return l;}
     text.maxLength=20000;label(text,'Your reply');
-    agents.appendChild(new Option(t('Next available agent'),''));label(agents,'Agent');
-    [['auto','Where available'],['local','On my Mac'],['cloud','In the cloud'],['interactive','In a connected chat']].forEach(function(x){target.appendChild(new Option(t(x[1]),x[0]));});label(target,'Run this work');
+    var routing=el('div');routing.className='agent-reply-routing';form.appendChild(routing);
+    agents.appendChild(new Option(t('Next available agent'),''));label(agents,'Agent',routing);
+    [['auto','Where available'],['local','On my Mac'],['cloud','In the cloud'],['interactive','In a connected chat']].forEach(function(x){target.appendChild(new Option(t(x[1]),x[0]));});label(target,'Run this work',routing);
     var connections=el('select'),connectionInfo=el('small'),connectionSection=el('div'),connectionList=[];
+    connectionSection.className='agent-reply-connection';
     label(connections,'Project connection',connectionSection);connectionSection.appendChild(connectionInfo);form.appendChild(connectionSection);
     function selectConnections(selected){connections.replaceChildren(new Option(t('Choose a project connection'),''));connectionList.filter(function(c){return c.target===target.value;}).forEach(function(c){connections.appendChild(new Option(c.name,c.id));});connections.value=selected||'';connectionSection.hidden=!['cloud','local'].includes(target.value);showConnection();}
     function showConnection(){var c=connectionList.find(function(c){return c.id===connections.value;});connectionInfo.textContent=c?[c.execution_ref,c.context_notes||''].join(' · '):t('This connection belongs to your account. Select the environment or folder that has the right project context.');}
     target.onchange=function(){selectConnections();};connections.onchange=showConnection;selectConnections();
-    var setup=el('details'),setupBody=el('div');setup.appendChild(el('summary',t('Connect a project')));setup.appendChild(setupBody);
+    var setup=el('details'),setupBody=el('div');setup.className='agent-reply-setup';setupBody.className='agent-reply-setup-body';setup.appendChild(el('summary',t('Connect a project')));setup.appendChild(setupBody);
     var setupName=el('input'),setupTarget=el('select'),setupRef=el('input'),setupContext=el('textarea'),saveConnection=button('Save connection');setupName.type='text';setupRef.type='text';
     setupName.maxLength=100;setupRef.maxLength=500;setupContext.maxLength=6000;
     setupTarget.append(new Option(t('In the cloud'),'cloud'),new Option(t('On my Mac'),'local'));
@@ -36,17 +68,19 @@ export function audioReplyScript(base = ""): string {
     label(setupName,'Connection name',setupBody);label(setupTarget,'Run this work',setupBody);setupTarget.id+='-setup';setupTarget.previousElementSibling.htmlFor=setupTarget.id;
     var refLabel=label(setupRef,'Cloud environment ID',setupBody);setupTarget.onchange=function(){refLabel.textContent=t(setupTarget.value==='cloud'?'Cloud environment ID':'Local project folder');};
     label(setupContext,'Project context',setupBody);setupBody.appendChild(el('small',t('The environment supplies the repository. Your reply includes the overview transcript and playback position.')));
-    var codexLink=el('a',t('Open Codex'));codexLink.href='https://chatgpt.com/codex';codexLink.target='_blank';codexLink.rel='noopener';setupBody.append(codexLink,saveConnection);form.appendChild(setup);
+    var codexLink=el('a',t('Open Codex'));codexLink.href='https://chatgpt.com/codex';codexLink.target='_blank';codexLink.rel='noopener';var setupActions=el('div');setupActions.className='agent-reply-setup-actions';setupActions.append(codexLink,saveConnection);setupBody.appendChild(setupActions);form.appendChild(setup);
     saveConnection.onclick=async function(){saveConnection.disabled=true;try{var data=await api('/api/assignments/connections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:setupName.value,target:setupTarget.value,execution_ref:setupRef.value,context_notes:setupContext.value})});connectionList=connectionList.filter(function(c){return c.id!==data.connection.id;});connectionList.push(data.connection);target.value=data.connection.target;selectConnections(data.connection.id);setup.open=false;say('Connection saved');}catch(error){say('Connection could not be saved. Check the fields and try again.');}finally{saveConnection.disabled=false;}};
     var controls=el('div');controls.className='agent-reply-controls';
     var record=button('Record a reply'),remove=button('Remove recording'),send=button('Send reply');send.type='submit';remove.hidden=true;
     controls.append(record,remove,send);form.appendChild(controls);
-    var hint=el('small',t('Your reply stays saved until a capable agent picks it up.'));form.appendChild(hint);
-    form.appendChild(el('small',t('A connected runner must be available to submit work. Otherwise your reply stays saved.')));
+    var help=el('div');help.className='agent-reply-help';
+    help.appendChild(el('small',t('Your reply stays saved until a capable agent picks it up.')));
+    help.appendChild(el('small',t('A connected runner must be available to submit work. Otherwise your reply stays saved.')));form.appendChild(help);
     var preview=el('audio');preview.controls=true;preview.hidden=true;form.appendChild(preview);
     var status=el('p');status.className='agent-reply-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     var history=el('div'),more=button('Show more replies');more.hidden=true;box.append(form,status,history,more);container.appendChild(box);
     var recorder=null,stream=null,blob=null,blobUrl=null,stopTimer=null,pending=null,sending=false,recording=false,position=0,cursor=null,poll=null;
+    box.audioReplyPending=function(){return box.open||recording||stream||blob||pending||sending||record.disabled||text.value.trim()||setupName.value.trim()||setupRef.value.trim()||setupContext.value.trim();};
     function say(key){status.textContent=t(key);}
     function lock(value){text.disabled=value;agents.disabled=value;target.disabled=value;connections.disabled=value;saveConnection.disabled=value;record.disabled=value;remove.disabled=value;}
     function clearRecording(){blob=null;preview.pause();preview.removeAttribute('src');preview.hidden=true;remove.hidden=true;if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=null;}
