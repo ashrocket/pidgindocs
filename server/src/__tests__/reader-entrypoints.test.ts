@@ -165,6 +165,9 @@ describe("interactive reader entry", () => {
     const original = await (await handleGetInteractiveDoc(new Request(address), env, "interactive-reader", fakeCtx)).text();
     expect(original).toContain(`href="/alice/idoc/interactive-reader?reader=1&amp;reader_lang=en&amp;token=${token}&amp;expires=${expires}"`);
     expect(original).not.toContain('href="/alice/workspace"');
+    const native = await (await handleGetInteractiveDoc(new Request(address, { headers: { Authorization: "Session test-session" } }), env, "interactive-reader", fakeCtx)).text();
+    expect(native).toContain("window.originalRuns");
+    expect(native).not.toContain("Reader view");
     const reader = await (await handleGetInteractiveDoc(new Request(address + "&reader=1"), env, "interactive-reader", fakeCtx)).text();
     expect(reader).toContain(`href="/alice/idoc/interactive-reader?token=${token}&amp;expires=${expires}&amp;reader_lang=en"`);
     expect(reader).not.toContain('href="/alice/workspace"');

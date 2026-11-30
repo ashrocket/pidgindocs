@@ -526,6 +526,7 @@ export async function handleGetInteractiveDoc(
 
   ctx.waitUntil(logAccess(env, docId, "view", request));
 
+  const inApp = isAppSessionRequest(request);
   const params = new URL(request.url).searchParams;
   const requestedReader = params.get("reader") === "1";
   const language = pageLanguage(request, env);
@@ -544,7 +545,7 @@ export async function handleGetInteractiveDoc(
     contentSecurity = reader.csp;
   } else {
     rendered = ensureViewport(rawHtml);
-    if (!row.in_app) rendered = addDocumentNavigation(rendered, { base: basePath(env), docId,
+    if (!inApp) rendered = addDocumentNavigation(rendered, { base: basePath(env), docId,
       pagePath: `/idoc/${encodeURIComponent(docId)}`, language, signedIn: !!row.viewer_id, canShare: false, token }, readerLabels);
   }
   if (row.user_id) {
@@ -571,7 +572,7 @@ export async function handleGetInteractiveDoc(
       "Content-Security-Policy": contentSecurity,
       Vary: "Accept-Language",
       "Referrer-Policy": "no-referrer",
-      "Cache-Control": requestedReader || !row.in_app || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : row.public === 1 ? "public, max-age=3600" : "private, max-age=86400",
+      "Cache-Control": requestedReader || !inApp || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : row.public === 1 ? "public, max-age=3600" : "private, max-age=86400",
     },
   });
 }
