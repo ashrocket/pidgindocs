@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const root=new URL('../../server/src/core/web/',import.meta.url).pathname;
+const source=fs.readFileSync(root+'index.ts','utf8');
+const extract=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+let badge={textContent:'2',hidden:false},readRemoved=false,focused=false;
+const row={dataset:{updateId:'update'},classList:{remove(){}},querySelector(sel){return sel==='.update-read'?{remove(){readRemoved=true}}:{focus(){focused=true}}},nextElementSibling:null,previousElementSibling:null,remove(){}};
+const control={closest(){return row},matches(){return true},disabled:false};
+const document={activeElement:control,body:{},querySelectorAll(){return [{}]},querySelector(sel){return sel.includes('unread-badge')?badge:{focus(){focused=true}}}};
+const context={inboxStatus(){},APP_BASE:'/solo',document,fetch:async(url)=>{assert.equal(url,'/solo/api/inbox/update/read');return {ok:true}}};
+vm.createContext(context);
+vm.runInContext(extract('async function markUpdate(', 'async function markAllRead('),context);
+await context.markUpdate(control,'read');
+assert.equal(readRemoved,true);
+assert.equal(badge.textContent,'1','Team update badge must reflect remaining unread updates');
+assert.equal(focused,true,'Removing focused read action must restore focus');
+const poll=extract('(function startPolling()', '(function wireHandlers()');
+assert.ok(poll.includes('previousUnread = null'),'Unread polling must baseline against global response, not visible page count');
+assert.ok(fs.existsSync(root+'question-reply.ts'),'Shared reply helper must be available in core');
+console.log('PASS: mounted update action, badge/focus recovery, global polling baseline, shared reply source');
+
+const {createRequire}=await import('node:module');
+const require=createRequire(new URL('../../server/package.json',import.meta.url));
+const {buildSync}=require('esbuild');
+const built=buildSync({entryPoints:[root+'question-reply.ts'],bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text;
+const mod={exports:{}};vm.runInNewContext(built,{module:mod,exports:mod.exports,require});const exports=mod.exports;
+assert.ok(exports.questionReply({id:'q',reply:null}).includes('textarea'));
+assert.ok(!/ on\w+=/.test(exports.questionReply({id:'q',reply:null})));
+assert.ok(exports.questionReply({id:'q',reply:'<saved>'}).includes('&lt;saved&gt;'));
+for(const mode of ['race','readback-failed','save-failed']){
+ let handler,calls=[],children=[],events=[];
+ const input={value:'my typed answer'},button={disabled:false};
+ const form={elements:{reply:input},dataset:{questionReply:'q'},querySelector(){return button},contains(el){return el===button}};
+ const status={hidden:true,textContent:'',appendChild(el){children.push(el)},focus(){}};
+ const document={activeElement:button,body:{},addEventListener(kind,fn){handler=fn},getElementById(){return status},createElement(){return {setAttribute(){}}},dispatchEvent(e){events.push(e)}};
+ const fetch=async(url)=>{calls.push(url);if(calls.length===1)return {ok:mode!=='save-failed',json:async()=>({ok:mode!=='save-failed'})};return {ok:mode!=='readback-failed',json:async()=>({ok:true,data:{reply:'winning stored answer'}})}};
+ vm.runInNewContext(exports.QUESTION_REPLY_JS,{document,fetch,APP_BASE:'/solo',CustomEvent:class{constructor(name,props){this.name=name;Object.assign(this,props)}}});
+ await handler({target:{closest(){return form}},preventDefault(){}});
+ assert.equal(calls[0],'/solo/api/reply');
+ if(mode==='race'){assert.equal(children[0].textContent,'winning stored answer');assert.equal(events[0].detail.message.reply,'winning stored answer');}
+ if(mode==='readback-failed'){assert.equal(children[0].href,'/solo/messages/q');assert.equal(events[0].detail.message,null);}
+ if(mode==='save-failed'){assert.equal(form.hidden,undefined);assert.equal(input.value,'my typed answer');assert.equal(button.disabled,false);}
+}
+console.log('PASS: reply race uses stored answer, failed readback links to mounted question, failed save preserves draft');
