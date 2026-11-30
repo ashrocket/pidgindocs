@@ -2,6 +2,22 @@
 
 This guide is a starting point for a single-owner Cloudflare Worker installation. Review the limits and external service requirements before using it with real data.
 
+## Install from the Cloudflare template
+
+[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/ashrocket/pidgindocs/tree/main/server) copies the public `server/` directory into your own repository and uses Workers Builds to deploy it in your account. The Worker source, Wrangler template, migrations, dependencies, and license notices are included. This installs the application; the separate static project website is not required.
+
+Choose the Worker name and resource names, enter a new random `API_KEY`, set `OWNER_EMAIL`, and set `WORKER_URL` to your final HTTPS origin. Configure Resend or a `MAIL` binding if you want web sign-in. Keep the detected `npm run deploy` command: it applies D1 migrations through the `DB` binding before uploading the Worker. Cloudflare provisions the resources declared in `wrangler.toml`.
+
+After deployment, check `/health`, verify that an unauthenticated `/api/audio` request returns 401, and sign in as the owner. On `/audio`, choose or drop an MP3, M4A, AAC or WAV file, a UTF-8 TXT/Markdown/HTML document, or paste text. Uploaded audio plays directly; document narration needs an ElevenLabs key. Without that key, narration may retain only its transcript. PDF and Word parsing are not included.
+
+The equivalent manual steps are below. A local build or configuration check does not prove that your account's resource provisioning or mail provider is configured.
+
+## Wrangler and Terraform
+
+`server/wrangler.toml` is the application deployment template, including its entry point, resource bindings, Durable Object migrations, and schedules. Terraform is optional. Operators who already use it can provision infrastructure with the Cloudflare provider, then supply those resource IDs to a private Wrangler configuration. Keep ownership of each resource explicit so two tools do not overwrite it.
+
+This repository does not currently ship a Terraform module. If Terraform also uploads the Worker, bundle it first and preserve all Wrangler compatibility flags, modules, bindings, migrations and schedules in the Terraform configuration. See Cloudflare's [Deploy button guide](https://developers.cloudflare.com/workers/platform/deploy-buttons/) and [Workers infrastructure-as-code guide](https://developers.cloudflare.com/workers/platform/infrastructure-as-code/).
+
 ## Prerequisites
 
 - Node.js 22 or later and npm
