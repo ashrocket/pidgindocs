@@ -554,7 +554,7 @@ export async function handleServeArtifact(
     wrapped = reader.html;
     contentSecurity = reader.csp;
   } else if (browserNavigation) {
-    wrapped = addDocumentNavigation(wrapped, { base: basePath(env), docId: id, pagePath: `/a/${encodeURIComponent(id)}`,
+    wrapped = await addDocumentNavigation(wrapped, { base: basePath(env), docId: id, pagePath: `/a/${encodeURIComponent(id)}`,
       returnPath: "/artifacts", returnLabel: "Artifacts", language, signedIn: !!viewerId, canShare: false,
       version, token: shareToken }, labels);
   }

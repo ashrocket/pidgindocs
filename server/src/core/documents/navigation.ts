@@ -219,11 +219,27 @@ export function pageLanguage(request: Request, env: Env): Language {
 }
 
 /** Add only navigation, leaving the authored interactive page and its scripts intact. */
-export function addDocumentNavigation(html: string, input: DocumentBarInput, translate?: ReaderLabels): string {
+export async function addDocumentNavigation(html: string, input: DocumentBarInput, translate?: ReaderLabels): Promise<string> {
   const bar = documentBar(input, translate);
   const style = documentBarStyle();
   const script = positionsOwnElements(html) ? belowBarScript() : "";
-  html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, () => `${style}</head>`) : style + html;
-  html = /<body[^>]*>/i.test(html) ? html.replace(/<body[^>]*>/i, tag => tag + bar) : bar + html;
-  return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => `${script}</body>`) : html + script;
+  let hasHead = false;
+  let hasBody = false;
+  // Match parsed elements: tag-like strings in scripts, comments and attributes
+  // belong to the authored page and must never become insertion points.
+  const rewriter = new HTMLRewriter()
+    .on("head", { element(element) {
+      if (hasHead) return;
+      hasHead = true;
+      element.append(style, { html: true });
+    } })
+    .on("body", { element(element) {
+      if (hasBody) return;
+      hasBody = true;
+      element.prepend(bar, { html: true });
+      element.append(script, { html: true });
+    } });
+  const rendered = await rewriter.transform(new Response(html)).text();
+  // HTMLRewriter also accepts fragments, without synthesizing head/body tags.
+  return (hasHead ? "" : style) + (hasBody ? "" : bar) + rendered + (hasBody ? "" : script);
 }

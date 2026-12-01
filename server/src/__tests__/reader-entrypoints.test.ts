@@ -155,6 +155,21 @@ describe("interactive reader entry", () => {
     expect(response.headers.get("Content-Security-Policy")).not.toContain("'unsafe-inline'");
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   });
+  it.each([
+    '<script>const preview = "<head></head><body>Preview</body>";</script>',
+    '<!-- Preview: <head></head><body>Preview</body> -->',
+    '<meta name="preview" content="<head></head><body>Preview</body>">',
+  ])("preserves tag-like authored text when adding browser navigation: %s", async (authored) => {
+    const rows = docs();
+    rows.get("interactive-reader")!.body = `<!doctype html><html><head>${authored}<style>header { position: fixed; }</style></head><body data-original><h1>Stored report</h1></body></html>`;
+    const response = await handleGetInteractiveDoc(browser(), { ...makeEnv(rows), BASE_PATH: "/alice" }, "interactive-reader", fakeCtx);
+    const html = await response.text();
+    expect(html).toContain(authored);
+    expect(html).toMatch(/<body data-original><nav\s/);
+    expect(html).toContain('href="/alice/idoc/interactive-reader?reader=1&amp;reader_lang=sv"');
+    expect(html).toContain("<h1>Stored report</h1>");
+    expect(response.headers.get("Content-Security-Policy")).toContain("sandbox allow-scripts allow-downloads");
+  });
   it("preserves signed interactive access between original and Reader without exposing app links", async () => {
     const env = { ...makeEnv(docs()), BASE_PATH: "/alice" };
     const expires = String(Date.now() + 60_000);
