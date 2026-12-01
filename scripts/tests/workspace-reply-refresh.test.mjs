@@ -43,3 +43,15 @@ for(const mode of ['race','readback-failed','save-failed']){
  if(mode==='save-failed'){assert.equal(form.hidden,undefined);assert.equal(input.value,'my typed answer');assert.equal(button.disabled,false);}
 }
 console.log('PASS: reply race uses stored answer, failed readback links to mounted question, failed save preserves draft');
+
+// An arrival before the first 30-second interval must be compared to the initial global count.
+let interval,shown=false,reads=0;
+const polling={APP_BASE:'/solo',fetch:async()=>({ok:true,headers:{get:()=>String(++reads===1?7:8)}}),document:{getElementById(){return {classList:{add(){shown=true}}}}},setInterval(fn){interval=fn}};
+vm.runInNewContext(poll,polling);
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(reads,1,'Global baseline is requested immediately at page load');
+interval();await new Promise(resolve=>setImmediate(resolve));
+assert.equal(shown,true,'Arrival before first interval must show the new-message banner');
+const nav=fs.readFileSync(root+'nav-shell.ts','utf8');
+assert.equal((nav.match(/label: "Handoffs"/g)||[]).length,1);
+console.log('PASS: first-interval arrival is detected and Handoffs command is unique');
