@@ -1,3 +1,4 @@
+import { questionReply, QUESTION_REPLY_CSS, QUESTION_REPLY_JS } from "./question-reply";
 import { resourceSharingControl, resourceSharingScript, resourceSharingStyles } from "./resource-sharing";
 import { oauthConnectionsPanel, OAUTH_CONNECTIONS_JS, OAUTH_CONNECTIONS_CSS } from "./oauth-connections";
 import type { CommuteBriefingListItem } from "../commute/store";
@@ -57,7 +58,7 @@ function teamUpdatesSection(items: TeamUpdateItem[], base: string): string {
     </li>`;
   }).join("");
   return `<section class="team-updates" aria-labelledby="team-updates-heading">
-  <h2 id="team-updates-heading"><span>Team updates</span>${unread ? `<span class="unread-badge">${unread}</span>` : ""}</h2>
+  <h2 id="team-updates-heading" tabindex="-1"><span>Team updates</span><span class="unread-badge"${unread ? "" : " hidden"}>${unread}</span></h2>
   <ul>${rows}</ul>
 </section>`;
 }
@@ -77,14 +78,7 @@ export function inboxPage(messages: any[], filters: { typeFilter?: string; unrea
         const bodySnippet = rawBody ? esc(rawBody.slice(0, 120)) : "";
         const hasMore = rawBody.length > 120;
         const visualCount = Number(m.visual_count || 0);
-        const replySection = m.type === "question"
-          ? m.reply
-            ? `<div class="reply-done"><span class="reply-label">Replied:</span> ${esc(m.reply)}</div>`
-            : `<div class="reply-form" id="reply-${m.id}">
-                <input type="text" class="reply-input" id="reply-input-${m.id}" placeholder="Type your reply..." data-on-keydown="replyOnEnter" data-id="${esc(m.id)}">
-                <button class="reply-btn" data-on-click="reply" data-id="${esc(m.id)}">Reply</button>
-              </div>`
-          : "";
+        const replySection = m.type === "question" ? questionReply(m) : "";
         return `<tr class="${[isUnread ? "unread" : "", isUrgent ? "urgent" : ""].filter(Boolean).join(" ")}" id="row-${m.id}">
           <td><span class="badge ${m.type}${m.type === "question" && m.reply ? " answered" : ""}">${m.type === "question" && m.reply ? "answered" : m.type}</span></td>
           <td>
@@ -141,6 +135,7 @@ export function inboxPage(messages: any[], filters: { typeFilter?: string; unrea
   .body-full{color:${theme.ink};font-size:.88rem;margin-top:.35rem;line-height:1.6;
     white-space:pre-wrap;word-break:break-word;background:rgba(43,31,24,.04);
     padding:.5rem .7rem;border-radius:6px;border-left:2px solid rgba(43,31,24,.12)}
+  ${QUESTION_REPLY_CSS}
   .reply-form{display:flex;gap:.4rem;margin-top:.5rem;align-items:center}
   .reply-input{flex:1;padding:.4rem .6rem;border:1px solid ${theme.line};border-radius:5px;font-size:.82rem;background:${theme.paper}}
   .reply-btn{padding:.4rem .8rem;background:${theme.primary};color:${theme.paper};border:none;border-radius:5px;
@@ -156,6 +151,7 @@ export function inboxPage(messages: any[], filters: { typeFilter?: string; unrea
   tr.unread.urgent td{background:#FFF5F0}
   .priority-dot{display:inline-block;width:7px;height:7px;border-radius:50%;
     background:${theme.accent};margin-right:.35rem;vertical-align:middle}
+  .unread-badge[hidden]{display:none!important}
   .unread-badge{display:inline-block;background:${theme.accent};color:#fff;border-radius:999px;
     font-size:.72rem;font-weight:700;padding:.1rem .5rem;vertical-align:middle;margin-left:.45rem}
   .mark-read-btn{padding:.35rem .75rem;background:transparent;border:1px solid ${theme.accent};
@@ -214,9 +210,10 @@ ${shell ? appShellHeader({ ...shell, base, active: "inbox" }) : ""}<div class="n
   ${typeFilter || unreadOnly || projectFilter || repliedFilter || sourceFilter ? `<a href="${appPath(base, "/inbox")}" style="font-size:.78rem;color:${theme.accent}">Clear filters</a>` : ""}
 </form>
   <div class="header">
+  <p id="inbox-status" role="status" tabindex="-1"></p>
   <h1>${shell ? "Inbox" : editionProductName()}${messages.length > 0 && unreadCount > 0 ? `<span class="unread-badge">${unreadCount}</span>` : ""}</h1>
   <div style="display:flex;gap:.75rem;align-items:center;flex-wrap:wrap">
-    ${unreadCount > 0 ? `<button class="mark-read-btn" data-on-click="markAllRead">Mark all read</button>` : ""}
+    ${unreadCount > 0 ? `<button class="mark-read-btn" data-on-click="markAllRead">Mark all messages read</button>` : ""}
     ${shell ? "" : `<a href="${appPath(base, "/workspace")}">Workspace</a>
     <a href="${appPath(base, "/toc")}">Documents</a>
     <a href="${appPath(base, "/audio")}">Audio</a>
@@ -257,6 +254,16 @@ ${(() => {
 })()}
 <script nonce="${nonce}">
 ${clientBase(base)}
+${QUESTION_REPLY_JS}
+document.addEventListener('app:reply-saved',function(event){
+  var detail=event.detail,message=detail&&detail.message;
+  if(!message||typeof message.reply!=='string')return;
+  var row=document.getElementById('row-'+detail.id);if(!row)return;
+  var badge=row.querySelector('.badge.question');
+  if(badge){badge.classList.add('answered');badge.textContent='answered';}
+  if(typeof message.read==='boolean')row.classList.toggle('unread',!message.read);
+});
+function inboxStatus(message){var el=document.getElementById("inbox-status");if(el)el.textContent=message;}
 function filterRows(query) {
   var q = query.toLowerCase().trim();
   var rows = document.querySelectorAll('tbody tr');
@@ -328,16 +335,22 @@ async function markUpdate(control, action) {
   var row = control.closest('li');
   if (!row) return;
   var button = control.matches('button') ? control : null;
+  var wasFocused=button&&document.activeElement===button;
   if (button) button.disabled = true;
   try {
     // keepalive: following the update's link must not cancel marking it read.
-    var res = await fetch(APP_BASE + '/api/inbox/' + encodeURIComponent(row.dataset.updateId) + '/' + action, { method: 'POST', credentials: 'same-origin', keepalive: true });
-    if (!res.ok) { if (button) button.disabled = false; return; }
-    if (action === 'dismiss') { row.remove(); return; }
-    row.classList.remove('unread');
-    var read = row.querySelector('.update-read');
-    if (read) read.remove();
-  } catch (e) { if (button) button.disabled = false; }
+    var res = await fetch(APP_BASE+'/api/inbox/' + encodeURIComponent(row.dataset.updateId) + '/' + action, { method: 'POST', credentials: 'same-origin', keepalive: true });
+    if (!res.ok) { if (button) button.disabled = false; inboxStatus('Couldn’t update the team notification. Try again.'); return; }
+    var restoreFocus=wasFocused&&(document.activeElement===button||document.activeElement===document.body);
+    var neighbor=row.nextElementSibling||row.previousElementSibling;
+    var target=action==='dismiss'?neighbor?.querySelector('a,button'):row.querySelector('.update-btn:not(.update-read)');
+    if (action === 'dismiss') row.remove();
+    else {row.classList.remove('unread');var read=row.querySelector('.update-read');if(read)read.remove();}
+    var count=document.querySelectorAll('.team-updates li.unread').length;
+    var badge=document.querySelector('#team-updates-heading .unread-badge');if(badge){badge.textContent=String(count);badge.hidden=count===0;}
+    if(restoreFocus)(target||document.getElementById('team-updates-heading')).focus();
+    inboxStatus(action==='dismiss'?'Team update dismissed.':'Team update marked read.');
+  } catch (e) { if (button) button.disabled = false; inboxStatus('Couldn’t update the team notification. Try again.'); }
 }
 async function markAllRead() {
   var btn = document.querySelector('.mark-read-btn');
@@ -345,34 +358,8 @@ async function markAllRead() {
   try {
     var res = await fetch(APP_BASE + '/api/messages/read-all', { method: 'PATCH', credentials: 'same-origin' });
     if (res.ok) { location.reload(); }
-    else if (btn) { btn.disabled = false; btn.textContent = 'Mark all read'; }
-  } catch (e) { if (btn) { btn.disabled = false; btn.textContent = 'Mark all read'; } }
-}
-async function sendReply(messageId) {
-  var input = document.getElementById('reply-input-' + messageId);
-  var btn = input.parentElement.querySelector('.reply-btn');
-  if (!input.value.trim()) return;
-  btn.disabled = true;
-  btn.textContent = 'Sending...';
-  try {
-    var res = await fetch(APP_BASE + '/api/reply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ message_id: messageId, reply: input.value.trim() })
-    });
-    var data = await res.json();
-    if (data.ok) {
-      var form = document.getElementById('reply-' + messageId);
-      form.innerHTML = '<div class="reply-done"><span class="reply-label">Replied:</span> ' + input.value.trim().replace(/</g,'&lt;') + '</div>';
-    } else {
-      btn.textContent = data.error || 'Failed';
-      btn.disabled = false;
-    }
-  } catch (e) {
-    btn.textContent = 'Error';
-    btn.disabled = false;
-  }
+    else if (btn) { btn.disabled = false; btn.textContent = 'Mark all messages read'; }
+  } catch (e) { if (btn) { btn.disabled = false; btn.textContent = 'Mark all messages read'; } }
 }
 (function stampRelTimes() {
   function relTime(iso) {
@@ -431,21 +418,21 @@ async function sendReply(messageId) {
   });
 })();
 (function startPolling() {
-  var initialUnread = ${unreadCount};
+  var previousUnread = null;
   function poll() {
     fetch(APP_BASE + '/api/messages?limit=1', { credentials: 'same-origin' })
       .then(function(r) {
-        var c = parseInt(r.headers.get('X-Unread-Count') || '0', 10);
-        if (c > initialUnread) { document.getElementById('new-banner').classList.add('show'); }
+        if(!r.ok)return;var c = parseInt(r.headers.get('X-Unread-Count') || '0', 10);
+        if(previousUnread!==null&&c!==previousUnread)document.getElementById('new-banner').classList.add('show');previousUnread=c;
       })
       .catch(function(){});
   }
+  poll();
   setInterval(poll, 30000);
 })();
 (function wireHandlers() {
   var clicks = {
     markUpdate: function(el) { markUpdate(el, el.dataset.updateAction); },
-    reply: function(el) { sendReply(el.dataset.id); },
     expand: function(el) { expandBody(el.dataset.id); },
     unread: function(el) { markUnread(el.dataset.id, el); },
     priority: function(el) { togglePriority(el.dataset.id, el.dataset.priority, el); },
@@ -453,7 +440,7 @@ async function sendReply(messageId) {
     reload: function() { location.reload(); },
     markAllRead: function() { markAllRead(); }
   };
-  var keys = { replyOnEnter: function(el, e) { if (e.key === 'Enter') sendReply(el.dataset.id); } };
+  var keys = {};
   var inputs = { search: function(el) { filterRows(el.value); } };
   var changes = { submitForm: function(el) { if (el.form) el.form.submit(); } };
   document.addEventListener('click', function(e) {

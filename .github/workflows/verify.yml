@@ -45,14 +45,17 @@ jobs:
         working-directory: server
       - name: Agent client tests
         if: steps.scope.outputs.full != 'false'
-        run: node --test scripts/tests/pidgindocs-mcp-proxy.test.mjs scripts/tests/local-endpoint-contract.test.mjs scripts/agent-assignments.test.mjs
-      - name: Install Chromium for shared intake checks
+        run: node --test scripts/tests/pidgindocs-mcp-proxy.test.mjs scripts/tests/local-endpoint-contract.test.mjs scripts/agent-assignments.test.mjs scripts/tests/workspace-reply-refresh.test.mjs
+      - name: Install Chromium for shared browser checks
         if: steps.scope.outputs.full != 'false'
         working-directory: server
         run: npx playwright install --with-deps chromium
       - name: Shared audio intake browser checks
         if: steps.scope.outputs.full != 'false'
         run: node scripts/tests/audio-intake-web-test.cjs && node scripts/tests/audio-library-state-test.cjs && node --test scripts/tests/worker-template.test.mjs
+      - name: Shared inbox browser checks
+        if: steps.scope.outputs.full != 'false'
+        run: node scripts/tests/workspace-reply-browser.test.mjs
 
   secrets:
     runs-on: ubuntu-latest
