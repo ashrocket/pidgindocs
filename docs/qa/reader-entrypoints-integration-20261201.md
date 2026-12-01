@@ -4,12 +4,16 @@ The Reader change now includes current main, including the settings sections
 already merged in #56. The final diff against main remains the Reader behavior,
 its regression tests, and this integration record.
 
-The tag `core/settings-reader-20261201` preserves a cumulative settings-and-Reader commit:
+The tag `core/settings-reader-20261201-v2` preserves a cumulative settings-and-Reader commit:
 
-- Commit: `00c10cbe0d69a1f26410c82bf9c4b62c35d3ff58`.
-- Core tree: `e3fc472bc7d6ae4406c2edd34932e33dd5fc63af`.
-- Parents: the reviewed Reader head `474046cae90e16a060f5fa19d872114778702107`
-  and settings head `de08dba0fb0e229f8b5610e77b57a9fd4e69c5d4`.
+- Commit: `599ba3c776bc78ec7341f9fe12886b68ba455608`.
+- Core tree: `4999d078c41de87e5251d951bf47649f08154219`.
+- Base: the cumulative reviewed Reader and settings commit
+  `00c10cbe0d69a1f26410c82bf9c4b62c35d3ff58`.
+
+The v2 revision adds the reviewed navigation fix: insertion uses parsed HTML
+elements so tag-like strings in scripts, comments and attributes remain intact.
+The original tag remains unchanged; consumers should use v2.
 
 This cumulative commit lets a consumer adopt both reviewed changes while
 retaining its existing audio behavior. The later merge with main preserves
