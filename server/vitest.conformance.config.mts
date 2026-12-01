@@ -10,7 +10,7 @@ const CONFORMANCE_TESTS = [
   "enhance-anthropic", "identities", "instance-settings",
   "jwks-refetch", "jwt-verify", "library-contract", "library-search", "library-security", "message-blocks", "microsoft365", "middleware", "no-model-ids", "oauth",
   "oauth-login", "operator-reader", "pinned-assets", "playlist", "preview", "publish-markdown", "ratelimit", "rc",
-  "registry", "reply", "reply-isolation", "reply-liveness", "self-host", "setup-auth", "setup-page", "setup-status",
+  "reader-entrypoints", "registry", "reply", "reply-isolation", "reply-liveness", "self-host", "setup-auth", "setup-page", "setup-status",
   "status-folding", "stored-html-sandbox", "theme-palette", "typeset", "webpush", "workspace-overview",
 ].map((name) => `src/__tests__/${name}.test.ts`);
 

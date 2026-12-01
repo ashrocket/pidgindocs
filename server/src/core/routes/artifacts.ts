@@ -3,7 +3,7 @@ import { issueArtifactRuntimeToken, resolveArtifactRuntimeUser } from "../artifa
 import { artifactEditSql, assertWorkspacePublishScope, canReadResource, messageReadSql, parseSharing, WorkspaceAccessError, type Sharing } from "../workspace-access";
 import { setResourceSharing, SharingError } from "../workspace";
 import type { Env } from "../types";
-import { editionAccountLimits, editionWireFormat, UsageRefused, releaseEditionUsage, reserveEditionUsage, editionWorkspaceSignInOnly } from "../edition-hooks";
+import { editionAccountLimits, editionReaderLabels, editionWireFormat, UsageRefused, releaseEditionUsage, reserveEditionUsage, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { json } from "../utils";
 import { resolveCallerUserId, unauthorized, isEntraUser } from "../middleware";
 import { sendPushNotification } from "../push/apns";
@@ -30,7 +30,9 @@ import { linkSegment, linkSegments, segmentKey } from "../short-links";
 import { artifactCsp, designSystemStyleBlock, wrapArtifactHtml } from "../artifacts/render";
 import { getDesignSystem } from "../design-systems";
 import { compileDesignSystem } from "../documents/design-system";
-import { basePath } from "../base-path";
+import { appPath, basePath } from "../base-path";
+import { operatorReader } from "../documents/operator-reader";
+import { addDocumentNavigation, isAppSessionRequest, pageLanguage } from "../documents/navigation";
 import { callAnthropic } from "../enhance/anthropic";
 import { runTier, AiAllowanceSpentError, AiTierError } from "../ai/run";
 
@@ -361,14 +363,14 @@ async function authorizeArtifactViewer(
   request: Request,
   env: Env,
   id: string
-): Promise<{ row: ArtifactRow; isOwner: boolean } | Response> {
+): Promise<{ row: ArtifactRow; isOwner: boolean; viewerId?: string | null; token?: { token: string; expires: string } } | Response> {
   const row = await getArtifactById(env, id);
   if (!row) return json({ ok: false, error: "artifact not found" }, 404);
 
   const callerUserId = await resolveCallerUserId(request, env);
   const isOwner = callerUserId !== null && callerUserId === row.user_id;
-  if (await canReadResource(env, callerUserId, row)) return { row, isOwner };
-  if (!row.team_id && row.visibility === "public" && (!editionWorkspaceSignInOnly(env) || callerUserId)) return { row, isOwner: false };
+  if (await canReadResource(env, callerUserId, row)) return { row, isOwner, viewerId: callerUserId };
+  if (!row.team_id && row.visibility === "public" && (!editionWorkspaceSignInOnly(env) || callerUserId)) return { row, isOwner: false, viewerId: callerUserId };
   if (row.team_id || editionWorkspaceSignInOnly(env)) {
     return callerUserId ? json({ ok: false, error: "artifact not found" }, 404) : unauthorized();
   }
@@ -383,7 +385,7 @@ async function authorizeArtifactViewer(
       !isNaN(expiresNum) &&
       (await verifyArtifactToken(id, expiresNum, token, env.DOC_SHARE_SECRET ?? env.API_KEY))
     ) {
-      return { row, isOwner: false };
+      return { row, isOwner: false, token: { token, expires } };
     }
   }
 
@@ -400,6 +402,10 @@ export async function handleServeArtifact(
 ): Promise<Response> {
   const url = new URL(request.url);
   const isEmbed = url.searchParams.get("embed") === "1";
+  const requestedReader = !isEmbed && url.searchParams.get("reader") === "1";
+  const browserNavigation = !isEmbed && !isAppSessionRequest(request);
+  let viewerId: string | null | undefined;
+  let shareToken: { token: string; expires: string } | undefined;
   let embedVersion: number | null = null;
   let embedNonce: string | null = null;
   let row: ArtifactRow;
@@ -464,6 +470,8 @@ export async function handleServeArtifact(
     if (authed instanceof Response) return authed;
     row = authed.row;
     isOwner = authed.isOwner;
+    viewerId = authed.viewerId;
+    shareToken = authed.token;
   }
 
   const vParam = url.searchParams.get("v");
@@ -492,7 +500,7 @@ export async function handleServeArtifact(
 
   // Server-backed runtime capabilities intentionally remain full-viewer only
   // in inline mode. Authored JavaScript and Mermaid continue to work.
-  const hasCapabilities = Boolean(row.capabilities) && !isEmbed;
+  const hasCapabilities = Boolean(row.capabilities) && !isEmbed && !requestedReader;
 
   // Declared design system → variable-override layer. Resolution is against
   // the OWNER's style stack (viewers may be anonymous share-link holders). A
@@ -510,7 +518,7 @@ export async function handleServeArtifact(
 
   const runtimeViewer = hasCapabilities ? await resolveCallerUserId(request, env) : null;
   const runtimeToken = runtimeViewer ? await issueArtifactRuntimeToken(env, id, runtimeViewer) : undefined;
-  const wrapped = wrapArtifactHtml({
+  let wrapped = wrapArtifactHtml({
     content,
     title: row.title,
     favicon: row.favicon,
@@ -531,6 +539,25 @@ export async function handleServeArtifact(
           }
         : undefined,
   });
+
+  const language = pageLanguage(request, env);
+  const labels = editionReaderLabels();
+  let contentSecurity = artifactCsp(hasCapabilities, isEmbed ? new URL(env.WORKER_URL).origin : "'none'", url.origin + basePath(env), id);
+  if (requestedReader) {
+    // Read the same authorized, pinned content without running its scripts or runtime capabilities.
+    const query = new URLSearchParams({ v: String(version) });
+    if (shareToken) { query.set("token", shareToken.token); query.set("expires", shareToken.expires); }
+    query.set("reader_lang", language);
+    const reader = await operatorReader({ rawHtml: content, base: basePath(env), language, title: row.title,
+      sourceUrl: `${appPath(env, `/a/${encodeURIComponent(id)}`)}?${query}`,
+      returnUrl: viewerId ? appPath(env, "/artifacts") : null, returnLabel: "Artifacts", createdAt: row.created_at }, labels);
+    wrapped = reader.html;
+    contentSecurity = reader.csp;
+  } else if (browserNavigation) {
+    wrapped = await addDocumentNavigation(wrapped, { base: basePath(env), docId: id, pagePath: `/a/${encodeURIComponent(id)}`,
+      returnPath: "/artifacts", returnLabel: "Artifacts", language, signedIn: !!viewerId, canShare: false,
+      version, token: shareToken }, labels);
+  }
 
   const wrappedBytes = new TextEncoder().encode(wrapped).byteLength;
   try {
@@ -555,18 +582,14 @@ export async function handleServeArtifact(
       // The exact size, so an edition's transfer meter can count the download without reading the body.
       "Content-Length": String(wrappedBytes),
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": artifactCsp(
-        hasCapabilities,
-        isEmbed ? new URL(env.WORKER_URL).origin : "'none'",
-        url.origin + basePath(env),
-        id
-      ),
+      "Content-Security-Policy": contentSecurity,
+      Vary: "Accept-Language",
       "Referrer-Policy": "no-referrer",
       // Latest must stay fresh (artifacts update in place). A pinned version's
       // CONTENT is immutable, but the served page is not: the artifact-level
       // design_system (and the style it names) can change under it, so pinned
       // responses get a bounded max-age instead of a day.
-      "Cache-Control": hasCapabilities || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : isEmbed
+      "Cache-Control": requestedReader || browserNavigation || hasCapabilities || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : isEmbed
         ? "private, no-store"
         : isPinned
           ? isPublic

@@ -680,6 +680,52 @@ describe("publishArtifact", () => {
 // --- Serving -----------------------------------------------------------------
 
 describe("handleServeArtifact", () => {
+  it("offers scoped browser navigation and a sanitized reader for the selected artifact version", async () => {
+    const env = { ...makeEnv(), BASE_PATH: "/alice", WEB_LANGUAGES: "en,es" };
+    const { json } = await publish(env, { html: '<h2>Report</h2><p>Stored artifact</p><script>window.originalRuns=true</script>', title: "Artifact report", favicon: "📄" });
+    const id = json.data.id;
+    const headers = { Cookie: "session=test-session", "Accept-Language": "sv,es" };
+    const original = await handleServeArtifact(new Request(`https://pidgin.example.com/alice/a/${id}?v=1`, { headers }), env, id);
+    const originalHtml = await original.text();
+    expect(originalHtml).toContain('href="/alice/artifacts"');
+    expect(originalHtml).toContain(`href="/alice/a/${id}?reader=1&amp;reader_lang=es&amp;v=1"`);
+    expect(originalHtml).toContain("window.originalRuns");
+    expect(original.headers.get("Vary")).toBe("Accept-Language");
+    const reader = await handleServeArtifact(new Request(`https://pidgin.example.com/alice/a/${id}?v=1&reader=1&reader_lang=es&return=https://evil.invalid`, { headers }), env, id);
+    const html = await reader.text();
+    expect(html).toContain('class="reader-content"');
+    expect(html).toContain("Stored artifact");
+    expect(html).toContain(`href="/alice/a/${id}?v=1&amp;reader_lang=es"`);
+    expect(html).toContain('href="/alice/artifacts"');
+    expect(html).not.toContain("window.originalRuns");
+    expect(html).not.toContain("evil.invalid");
+    expect(reader.headers.get("Content-Security-Policy")).not.toContain("'unsafe-inline'");
+    expect(reader.headers.get("Content-Security-Policy")).toContain("connect-src 'none'");
+    expect(reader.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(reader.headers.get("X-Artifact-Version")).toBe("1");
+    const denied = await handleServeArtifact(new Request(`https://pidgin.example.com/alice/a/${id}?reader=1`), env, id);
+    expect(denied.status).toBe(401);
+  });
+
+  it("keeps signed artifact access on both Reader links and hides app navigation from anonymous viewers", async () => {
+    const env = makeEnv();
+    const { json } = await publish(env, { html: '<p>Shared artifact</p>', title: "Shared", favicon: "📄" });
+    const id = json.data.id;
+    const shared = await handleShareArtifact(new Request(`https://pidgin.example.com/api/artifacts/${id}/share`, { method: "POST", headers: AUTH }), env, id);
+    const share = await shared.json() as { data: { url: string } };
+    const address = new URL(share.data.url);
+    address.searchParams.set("reader", "1");
+    const response = await handleServeArtifact(new Request(address), env, id);
+    const html = await response.text();
+    expect(html).toContain('class="reader-content"');
+    expect(html).toContain("token=" + address.searchParams.get("token"));
+    expect(html).toContain("expires=" + address.searchParams.get("expires"));
+    expect(html).not.toContain('href="/artifacts"');
+    const original = await (await handleServeArtifact(new Request(share.data.url), env, id)).text();
+    expect(original).toContain("reader=1");
+    expect(original).not.toContain('href="/artifacts"');
+  });
+
   it("serves the wrapped page with the strict CSP and version header", async () => {
     const env = makeEnv();
     const { json } = await publish(env, { html: "<p>hi</p>", title: "Wrapped", favicon: "🎯" });
@@ -698,6 +744,8 @@ describe("handleServeArtifact", () => {
     expect(response.headers.get("X-Artifact-Version")).toBe("1");
     expect(html).toContain("<!doctype html>");
     expect(html).toContain("<title>Wrapped</title>");
+    expect(html).not.toContain("Reader view");
+    expect(html).not.toContain('class="reader-content"');
     expect(html).toContain("data:image/svg+xml");
     expect(html).toContain("data-theme");
   });
@@ -840,6 +888,8 @@ describe("handleServeArtifact", () => {
     );
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(html).toContain("pidgin:artifact-size");
+    expect(html).not.toContain("Reader view");
+    expect(html).not.toContain('class="reader-content"');
     expect(html).toContain('"n-1"');
     expect(html).not.toContain("/api/artifacts/runtime/");
 
