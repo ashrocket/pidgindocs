@@ -255,6 +255,14 @@ ${(() => {
 <script nonce="${nonce}">
 ${clientBase(base)}
 ${QUESTION_REPLY_JS}
+document.addEventListener('app:reply-saved',function(event){
+  var detail=event.detail,message=detail&&detail.message;
+  if(!message||typeof message.reply!=='string')return;
+  var row=document.getElementById('row-'+detail.id);if(!row)return;
+  var badge=row.querySelector('.badge.question');
+  if(badge){badge.classList.add('answered');badge.textContent='answered';}
+  if(typeof message.read==='boolean')row.classList.toggle('unread',!message.read);
+});
 function inboxStatus(message){var el=document.getElementById("inbox-status");if(el)el.textContent=message;}
 function filterRows(query) {
   var q = query.toLowerCase().trim();
