@@ -545,7 +545,7 @@ export async function handleGetInteractiveDoc(
     contentSecurity = reader.csp;
   } else {
     rendered = ensureViewport(rawHtml);
-    if (!inApp) rendered = addDocumentNavigation(rendered, { base: basePath(env), docId,
+    if (!inApp) rendered = await addDocumentNavigation(rendered, { base: basePath(env), docId,
       pagePath: `/idoc/${encodeURIComponent(docId)}`, language, signedIn: !!row.viewer_id, canShare: false, token }, readerLabels);
   }
   if (row.user_id) {
