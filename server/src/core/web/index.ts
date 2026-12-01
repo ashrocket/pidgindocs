@@ -151,6 +151,7 @@ export function inboxPage(messages: any[], filters: { typeFilter?: string; unrea
   tr.unread.urgent td{background:#FFF5F0}
   .priority-dot{display:inline-block;width:7px;height:7px;border-radius:50%;
     background:${theme.accent};margin-right:.35rem;vertical-align:middle}
+  .unread-badge[hidden]{display:none!important}
   .unread-badge{display:inline-block;background:${theme.accent};color:#fff;border-radius:999px;
     font-size:.72rem;font-weight:700;padding:.1rem .5rem;vertical-align:middle;margin-left:.45rem}
   .mark-read-btn{padding:.35rem .75rem;background:transparent;border:1px solid ${theme.accent};
@@ -418,6 +419,7 @@ async function markAllRead() {
       })
       .catch(function(){});
   }
+  poll();
   setInterval(poll, 30000);
 })();
 (function wireHandlers() {

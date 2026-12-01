@@ -174,7 +174,6 @@ const SHELL_JS = String.raw`
     { label: "People", url: "${routePath("/people")}", kw: "members invitations invite team agent access", tenant: true, admin: true },
     { label: "Mentions", url: "${routePath("/mentions")}", kw: "replies" },
     { label: "Inbox", url: "${routePath("/inbox")}", kw: "personal messages", personal: true },
-    { label: "Handoffs", url: "${routePath("/workspace?view=handoffs")}", kw: "handoffs" },
     { label: "Docs", url: "${routePath("/toc")}", kw: "documents my documents", personal: true },
     { label: "Artifacts", url: "${routePath("/artifacts")}", kw: "pages widgets my artifacts" },
     { label: "Audio", url: "${routePath("/audio")}", kw: "commute listen back podcast narration" },
