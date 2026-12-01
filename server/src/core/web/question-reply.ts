@@ -46,10 +46,27 @@ document.addEventListener('submit',async function(event){
     // Read the stored value before presenting an answer as saved.
     var restoreFocus=form.contains(document.activeElement)||(submittedFromForm&&document.activeElement===document.body);
     form.hidden=true;status.hidden=false;status.textContent='Reply saved. Agent pickup is not confirmed here.';
-    var saved=null;
-    try{var check=await fetch(APP_BASE+'/api/messages/'+encodeURIComponent(id),{credentials:'same-origin'});var data=await check.json();if(check.ok&&data.ok&&data.data&&typeof data.data.reply==='string')saved=data.data;}catch(_){}
-    if(saved){var text=document.createElement('p');text.className='saved-reply';if(form.dataset.contentAttribute)text.setAttribute(form.dataset.contentAttribute,'');text.textContent=saved.reply;status.appendChild(text);}
-    else{var link=document.createElement('a');link.href=APP_BASE+'/messages/'+encodeURIComponent(id);link.textContent='Open saved question';status.appendChild(link);}
+    async function loadSavedReply(){
+      try{var check=await fetch(APP_BASE+'/api/messages/'+encodeURIComponent(id),{credentials:'same-origin'});var data=await check.json();if(check.ok&&data.ok&&data.data&&typeof data.data.reply==='string')return data.data;}catch(_){}
+      return null;
+    }
+    function showSavedReply(message){var text=document.createElement('p');text.className='saved-reply';if(form.dataset.contentAttribute)text.setAttribute(form.dataset.contentAttribute,'');text.textContent=message.reply;status.appendChild(text);}
+    var saved=await loadSavedReply();
+    if(saved)showSavedReply(saved);
+    else{
+      // Standalone core has no full-question page. Recover through its authorized
+      // read endpoint without sending the answer again or leaving this page.
+      var retry=document.createElement('button');retry.type='button';retry.className='reply-btn';retry.textContent='Load saved reply';
+      retry.addEventListener('click',async function(){
+        if(retry.disabled)return;var retryHadFocus=document.activeElement===retry;retry.disabled=true;retry.textContent='Loading…';
+        var recovered=await loadSavedReply();
+        if(!recovered){retry.disabled=false;retry.textContent='Load saved reply';if(retryHadFocus&&document.activeElement===document.body)retry.focus();return;}
+        var restoreRetryFocus=document.activeElement===retry||(retryHadFocus&&document.activeElement===document.body);
+        status.textContent='Reply saved. Agent pickup is not confirmed here.';showSavedReply(recovered);
+        document.dispatchEvent(new CustomEvent('app:reply-saved',{detail:{id:id,message:recovered}}));
+        if(restoreRetryFocus)status.focus();
+      });status.appendChild(retry);
+    }
     document.dispatchEvent(new CustomEvent('app:reply-saved',{detail:{id:id,message:saved}}));if(restoreFocus&&(document.activeElement===document.body||form.contains(document.activeElement)))status.focus();
   }catch(_){status.hidden=false;status.textContent='Couldn’t confirm the reply. Your draft is still here. Open the question to check, or try again.';button.disabled=false;input.readOnly=false;}
   finally{button.textContent='Save reply';}

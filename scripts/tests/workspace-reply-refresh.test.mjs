@@ -29,20 +29,24 @@ assert.ok(exports.questionReply({id:'q',reply:null}).includes('textarea'));
 assert.ok(!/ on\w+=/.test(exports.questionReply({id:'q',reply:null})));
 assert.ok(exports.questionReply({id:'q',reply:'<saved>'}).includes('&lt;saved&gt;'));
 for(const mode of ['race','readback-failed','save-failed']){
- let handler,calls=[],children=[],events=[];
+ let handler,calls=[],children=[],events=[],readbackFails=true;
  const input={value:'my typed answer'},button={disabled:false};
  const form={elements:{reply:input},dataset:{questionReply:'q',contentAttribute:'data-duva-content'},querySelector(){return button},contains(el){return el===button}};
  const status={hidden:true,textContent:'',appendChild(el){children.push(el)},focus(){}};
- const document={activeElement:button,body:{},addEventListener(kind,fn){handler=fn},getElementById(){return status},createElement(){return {attributes:{},setAttribute(name,value){this.attributes[name]=value}}},dispatchEvent(e){events.push(e)}};
- const fetch=async(url)=>{calls.push(url);if(calls.length===1)return {ok:mode!=='save-failed',json:async()=>({ok:mode!=='save-failed'})};return {ok:mode!=='readback-failed',json:async()=>({ok:true,data:{reply:'winning stored answer'}})}};
+ const document={activeElement:button,body:{},addEventListener(kind,fn){handler=fn},getElementById(){return status},createElement(){return {attributes:{},addEventListener(name,fn){this[name]=fn},setAttribute(name,value){this.attributes[name]=value}}},dispatchEvent(e){events.push(e)}};
+ const fetch=async(url)=>{calls.push(url);if(calls.length===1)return {ok:mode!=='save-failed',json:async()=>({ok:mode!=='save-failed'})};return {ok:!(mode==='readback-failed'&&readbackFails),json:async()=>({ok:true,data:{reply:'winning stored answer'}})}};
  vm.runInNewContext(exports.QUESTION_REPLY_JS,{document,fetch,APP_BASE:'/solo',CustomEvent:class{constructor(name,props){this.name=name;Object.assign(this,props)}}});
  await handler({target:{closest(){return form}},preventDefault(){}});
  assert.equal(calls[0],'/solo/api/reply');
  if(mode==='race'){assert.equal(children[0].textContent,'winning stored answer');assert.equal(children[0].attributes['data-duva-content'],'');assert.equal(events[0].detail.message.reply,'winning stored answer');}
- if(mode==='readback-failed'){assert.equal(children[0].href,'/solo/messages/q');assert.equal(events[0].detail.message,null);}
+ if(mode==='readback-failed'){
+  const retry=children[0];assert.equal(retry.textContent,'Load saved reply');assert.equal(retry.href,undefined,'Recovery must not require an edition-only page');assert.equal(events[0].detail.message,null);
+  await retry.click();assert.equal(retry.disabled,false,'Failed readback remains retryable');assert.equal(calls.filter(url=>url==='/solo/api/reply').length,1);
+  readbackFails=false;await retry.click();assert.equal(children.at(-1).textContent,'winning stored answer');assert.equal(events.at(-1).detail.message.reply,'winning stored answer');assert.equal(calls.filter(url=>url==='/solo/api/reply').length,1,'Recovery never submits a duplicate answer');
+ }
  if(mode==='save-failed'){assert.equal(form.hidden,undefined);assert.equal(input.value,'my typed answer');assert.equal(button.disabled,false);}
 }
-console.log('PASS: reply race uses stored answer, failed readback links to mounted question, failed save preserves draft');
+console.log('PASS: reply race uses stored answer, failed readback retries in place without resubmitting, failed save preserves draft');
 
 // An arrival before the first 30-second interval must be compared to the initial global count.
 let interval,shown=false,reads=0;

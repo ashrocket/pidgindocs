@@ -19,17 +19,19 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = [], requests = [];
     page.on('pageerror', error => errors.push(error.message));
-    let unread = false;
+    let unread = false, readbackFails = false;
     const update = () => ({ id: 'update', kind: 'system', event_type: null, title: 'Team update', body: null, link: null, created_at: '2026-11-30T12:00:00Z', read: !unread });
     const question = { id: 'question', title: 'A question', type: 'question', reply: null, body: 'A synthetic question', read: false, priority: 'normal', created_at: '2026-11-30T12:00:00Z', instance_project: '', instance_source: '', instance_session_id: '', instance_model: '' };
     await page.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
       assert.equal(url.origin, 'http://127.0.0.1', 'Fixtures must make no external requests');
       if (request.isNavigationRequest()) {
-        return route.fulfill({ contentType: 'text/html', body: await inboxPage([question], { base: '/solo', teamUpdates: [update()] }).text() });
+        if (url.pathname !== '/solo/inbox') return route.fulfill({ status: 404 });
+        const response = inboxPage([question], { base: '/solo', teamUpdates: [update()] });
+        return route.fulfill({ headers: Object.fromEntries(response.headers), body: await response.text() });
       }
       requests.push(url.pathname);
-      if (url.pathname === '/solo/api/messages/question') return route.fulfill({ json: { ok: true, data: { id: 'question', reply: 'Stored winning answer', read: true } } });
+      if (url.pathname === '/solo/api/messages/question') return route.fulfill(readbackFails ? { status: 503, json: { ok: false } } : { json: { ok: true, data: { id: 'question', reply: 'Stored winning answer', read: true } } });
       if (url.pathname.startsWith('/solo/api/')) return route.fulfill({ json: { ok: true, data: [] }, headers: { 'X-Unread-Count': '7' } });
       return route.fulfill({ status: 204 });
     });
@@ -55,9 +57,25 @@ try {
     await expect(page.locator('#row-question')).not.toHaveClass(/unread/);
     assert.ok(requests.includes('/solo/api/reply'));
     assert.ok(requests.includes('/solo/api/messages/question'));
+    readbackFails = true;
+    await page.reload();
+    await page.getByLabel('Reply to this question').fill('A second typed answer');
+    await page.getByRole('button', { name: 'Save reply', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Load saved reply', exact: true });
+    await expect(retry).toBeVisible();
+    const submissions = requests.filter(path => path === '/solo/api/reply').length;
+    await retry.click();
+    await expect(retry).toBeEnabled();
+    await expect(retry).toBeFocused();
+    readbackFails = false;
+    await retry.click();
+    await expect(page.locator('#reply-status-question .saved-reply')).toHaveText('Stored winning answer');
+    await expect(page.locator('#reply-status-question')).toBeFocused();
+    assert.equal(requests.filter(path => path === '/solo/api/reply').length, submissions, 'Recovery must never resubmit the reply');
+    assert.equal(new URL(page.url()).pathname, '/solo/inbox');
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`PASS: ${width}px rendered zero/cleared badges, mounted actions and stored reply`);
+    console.log(`PASS: ${width}px rendered badges, mounted actions, stored reply and readback recovery under page CSP`);
   }
 } finally {
   await browser.close();
