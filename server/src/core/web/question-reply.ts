@@ -12,7 +12,7 @@ export function questionReply(message: { id: string; reply: string | null }): st
     return `<section class="question-reply"><h2>Saved reply</h2><p class="saved-reply" ${contentAttribute()}>${esc(message.reply)}</p></section>`;
   }
   return `<section class="question-reply" data-question="${id}">
-    <form id="reply-${id}" data-question-reply="${id}">
+    <form id="reply-${id}" data-question-reply="${id}" data-content-attribute="${esc(contentAttribute())}">
       <label for="reply-input-${id}">Reply to this question</label>
       <textarea id="reply-input-${id}" name="reply" rows="3" required aria-describedby="reply-help-${id}"></textarea>
       <p class="reply-help" id="reply-help-${id}">Saves an answer for the asking agent. Team discussion belongs in comments.</p>
@@ -48,7 +48,7 @@ document.addEventListener('submit',async function(event){
     form.hidden=true;status.hidden=false;status.textContent='Reply saved. Agent pickup is not confirmed here.';
     var saved=null;
     try{var check=await fetch(APP_BASE+'/api/messages/'+encodeURIComponent(id),{credentials:'same-origin'});var data=await check.json();if(check.ok&&data.ok&&data.data&&typeof data.data.reply==='string')saved=data.data;}catch(_){}
-    if(saved){var text=document.createElement('p');text.className='saved-reply';text.setAttribute(${JSON.stringify(contentAttribute())},'');text.textContent=saved.reply;status.appendChild(text);}
+    if(saved){var text=document.createElement('p');text.className='saved-reply';if(form.dataset.contentAttribute)text.setAttribute(form.dataset.contentAttribute,'');text.textContent=saved.reply;status.appendChild(text);}
     else{var link=document.createElement('a');link.href=APP_BASE+'/messages/'+encodeURIComponent(id);link.textContent='Open saved question';status.appendChild(link);}
     document.dispatchEvent(new CustomEvent('app:reply-saved',{detail:{id:id,message:saved}}));if(restoreFocus&&(document.activeElement===document.body||form.contains(document.activeElement)))status.focus();
   }catch(_){status.hidden=false;status.textContent='Couldn’t confirm the reply. Your draft is still here. Open the question to check, or try again.';button.disabled=false;input.readOnly=false;}
