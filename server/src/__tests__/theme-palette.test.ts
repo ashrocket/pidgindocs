@@ -40,6 +40,11 @@ describe("palette contract", () => {
     expect(css).toContain(`--c-ink:${theme.ink};`);
   });
 
+  it("preserves a valid four-digit color with alpha", () => {
+    expect(resolvePalette({ primary: "#AbC8" }).primary).toBe("#AbC8");
+    expect(paletteCss({ primary: "#AbC8" })).toContain("--c-primary:#AbC8;");
+  });
+
   it.each([
     "red;}body{display:none",
     "#12",
