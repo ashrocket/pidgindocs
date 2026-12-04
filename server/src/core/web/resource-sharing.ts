@@ -1,13 +1,23 @@
 /** Owner-only, deliberate publication controls shared by the personal libraries. */
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+/** Teams whose access is governed by the edition's Access controls, and where that screen lives. */
+export interface GovernedAccess { governedTeams: ReadonlySet<string>; accessControlsUrl: string | null }
 export function resourceSharingControl(kind: "document" | "artifact", id: string, sharing: string | undefined,
-  teamId: string | null | undefined, teams: Array<{ id: string; name: string }>): string {
+  teamId: string | null | undefined, teams: Array<{ id: string; name: string }>,
+  access: GovernedAccess = { governedTeams: new Set<string>(), accessControlsUrl: null }): string {
   if (!teamId && !teams.length) return "";
+  const targetTeam = teamId || (teams.length === 1 ? teams[0].id : "");
+  if (sharing !== "shared" && targetTeam && access.governedTeams.has(targetTeam)) {
+    const action = access.accessControlsUrl
+      ? `<a href="${esc(access.accessControlsUrl)}">Manage access</a>`
+      : "<span>Access is managed in your team's Access controls.</span>";
+    return `<span class="resource-sharing">${action}</span>`;
+  }
   const select = !teamId && teams.length > 1
     ? `<select aria-label="Team to publish to" data-sharing-team><option value="">Choose a team</option>${teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>` : "";
   return `<span class="resource-sharing">${select}<button type="button" data-resource-sharing="${sharing === "shared" ? "private" : "shared"}" data-resource-kind="${kind}" data-resource-id="${esc(id)}" data-resource-team="${esc(teamId || (teams.length === 1 ? teams[0].id : ""))}">${sharing === "shared" ? "Make private" : "Publish to team"}</button><span role="status" data-sharing-status></span></span>`;
 }
-export const resourceSharingStyles = `.resource-sharing{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}.resource-sharing select,.resource-sharing button{font:inherit;min-height:44px;max-width:100%;border:1px solid #D8D4C8;border-radius:9px;background:white;padding:9px 12px;color:inherit}.resource-sharing select{min-width:0}.resource-sharing button{cursor:pointer}.resource-sharing [role=status]{font-size:13px;overflow-wrap:anywhere}`;
+export const resourceSharingStyles = `.resource-sharing{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}.resource-sharing select,.resource-sharing button,.resource-sharing a{font:inherit;min-height:44px;max-width:100%;border:1px solid #D8D4C8;border-radius:9px;background:white;padding:9px 12px;color:inherit;display:inline-flex;align-items:center;box-sizing:border-box}.resource-sharing a{text-decoration:none}.resource-sharing select{min-width:0}.resource-sharing button{cursor:pointer}.resource-sharing [role=status]{font-size:13px;overflow-wrap:anywhere}`;
 export const resourceSharingScript = `<script>document.addEventListener('click',async function(event){
   var button=event.target.closest('[data-resource-sharing]');if(!button)return;
   var container=button.closest('.resource-sharing'),status=container.querySelector('[data-sharing-status]'),select=container.querySelector('[data-sharing-team]');
