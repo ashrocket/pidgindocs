@@ -14,6 +14,7 @@ import {
 } from "./render";
 import { editionAccountLimits, UsageRefused, releaseEditionUsage, reserveEditionUsage } from "../edition-hooks";
 import { applyLibraryQuery, loadEnabledLibraryPlacements } from "../library/query";
+import { artifactDefaultStatements } from "../document-audience";
 
 // Artifact identity + version store (Claude Code artifact parity). Unlike
 // documents — which are messages rows — artifacts have stable identity and N
@@ -561,6 +562,12 @@ export async function publishArtifact(
     statements.push(env.DB.prepare(`DELETE FROM artifact_upload_attempts WHERE id=?
       AND EXISTS(SELECT 1 FROM artifact_versions WHERE artifact_id=? AND version=? AND r2_key=?)`)
       .bind(attemptId,id,version,r2Key));
+    // Appended after the insert's changes() checks, which must see its own statement.
+    const pageTeamId = input.teamId ?? shareTeamId;
+    // Saved audiences cover pages only; widgets keep their own sharing.
+    if (!existing && role === "page" && pageTeamId && input.sharing === undefined) {
+      statements.push(...await artifactDefaultStatements(env, { artifactId: id, teamId: pageTeamId, userId: input.userId }));
+    }
     const written = await env.DB.batch(statements);
     if (written[0].meta.changes !== 1) {
       // The completed atomic CAS proves this attempt did not publish. A failed

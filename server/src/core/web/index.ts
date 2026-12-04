@@ -1,5 +1,5 @@
 import { questionReply, QUESTION_REPLY_CSS, QUESTION_REPLY_JS } from "./question-reply";
-import { resourceSharingControl, resourceSharingScript, resourceSharingStyles } from "./resource-sharing";
+import { resourceSharingControl, resourceSharingScript, resourceSharingStyles, type GovernedAccess } from "./resource-sharing";
 import { oauthConnectionsPanel, OAUTH_CONNECTIONS_JS, OAUTH_CONNECTIONS_CSS } from "./oauth-connections";
 import type { CommuteBriefingListItem } from "../commute/store";
 import type { SetupStatus } from "../setup/status";
@@ -466,7 +466,7 @@ async function markAllRead() {
   );
 }
 
-export function tocPage(docs: any[], teams: Array<{ id: string; name: string }> = [], base = "", shell?: ShellConfig): Response {
+export function tocPage(docs: any[], teams: Array<{ id: string; name: string }> = [], base = "", shell?: ShellConfig, access?: GovernedAccess): Response {
   const nonce = crypto.randomUUID();
   const rows = docs
     .map(
@@ -483,7 +483,7 @@ export function tocPage(docs: any[], teams: Array<{ id: string; name: string }> 
           <div class="doc-actions">
             <a href="${appPath(base, `/${d.interactive ? "idoc" : "docs"}/${esc(d.id)}`)}" class="btn btn-view" data-dnav-title="${esc(d.title)}">View</a>
             <button class="share-link" data-doc-id="${esc(d.id)}" data-on-click="share">↗ share</button>
-            ${resourceSharingControl("document", String(d.id), d.sharing, d.team_id, teams)}
+            ${resourceSharingControl("document", String(d.id), d.sharing, d.team_id, teams, access)}
           </div>
           <div class="link-output" id="link-${esc(d.id)}" style="display:none">
             <input type="text" readonly class="link-field">
