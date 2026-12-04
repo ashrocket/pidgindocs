@@ -564,7 +564,8 @@ export async function publishArtifact(
       .bind(attemptId,id,version,r2Key));
     // Appended after the insert's changes() checks, which must see its own statement.
     const pageTeamId = input.teamId ?? shareTeamId;
-    if (!existing && pageTeamId && input.sharing === undefined) {
+    // Saved audiences cover pages only; widgets keep their own sharing.
+    if (!existing && role === "page" && pageTeamId && input.sharing === undefined) {
       statements.push(...await artifactDefaultStatements(env, { artifactId: id, teamId: pageTeamId, userId: input.userId }));
     }
     const written = await env.DB.batch(statements);

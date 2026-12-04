@@ -184,6 +184,12 @@ describe("page creation in a governed team", () => {
     expect(row?.sharing).toBe("shared");
   });
 
+  it("does not apply the saved audience to a new widget", async () => {
+    const f = await fixture({ governed: true, audience: "team" });
+    await publishArtifact(env, { userId: f.userId, teamId: f.teamId, title: "Widget", favicon: "📄", html: "<p>Widget</p>", role: "widget" });
+    expect(artifactStatements).not.toHaveBeenCalled();
+  });
+
   it("does not apply a default when the caller passed explicit sharing", async () => {
     const f = await fixture({ governed: true, audience: "team" });
     await publish(f.userId, f.teamId, { sharing: "private" });
