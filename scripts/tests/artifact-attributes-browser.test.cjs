@@ -353,7 +353,7 @@ async function scenarioVisibleShare(browser, mod) {
     await page.goto(`${ORIGIN}/a/art-1`);
     const frame = await inner(page);
     await page.waitForTimeout(800);
-    assert.equal(await playing(frame, 'vid'), false);
+    assert.equal(await playing(frame, 'vis'), false);
     await frame.evaluate(() => {
       document.getElementById('vis').style.left = '700px';
       window.dispatchEvent(new Event('resize'));
