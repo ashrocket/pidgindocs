@@ -20,7 +20,7 @@ export function attributePrefixes(): string[] {
 export function contentUsesAttributes(content: string): boolean {
   const prefixes = attributePrefixes();
   const pattern = new RegExp(
-    "<[a-zA-Z][^>]*\\sdata-(?:" + prefixes.join("|") + ")-(?:autoplay|on|scroller)(?=[\\s=>/])",
+    "<[a-zA-Z](?:[^>\"']|\"[^\"]*\"|'[^']*')*\\sdata-(?:" + prefixes.join("|") + ")-(?:autoplay|on|scroller)(?=[\\s=>/])",
     "i",
   );
   return pattern.test(content);

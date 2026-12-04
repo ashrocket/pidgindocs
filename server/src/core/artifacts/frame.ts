@@ -28,7 +28,7 @@ export interface ArtifactFrameInput {
   storagePrefix: string;
 }
 
-export const FRAME_SANDBOX = "allow-scripts allow-downloads allow-top-navigation-by-user-activation";
+export const FRAME_SANDBOX = "allow-scripts allow-downloads";
 
 const FRAME_STYLE = `html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; overflow: hidden; background: #f6f9f9; }
@@ -60,6 +60,8 @@ const HOST_SCRIPT = String.raw`(function () {
   var ready = false;
   // The server's answer about the viewer's preferences has arrived, failed or timed out.
   var loaded = false;
+  // Counts the viewer's own changes to the box, so a late answer cannot undo one.
+  var viewerEdits = 0;
   var state = { playables: 0, playing: false, blocked: false, section: null };
 
   for (var defaultName in config.defaults) {
@@ -188,6 +190,7 @@ const HOST_SCRIPT = String.raw`(function () {
   });
 
   box.addEventListener('change', function () {
+    viewerEdits++;
     prefs['autoplay.disabled'] = box.checked;
     saveLocal();
     if (ready) post('prefs', { prefs: framePrefs() });
@@ -213,12 +216,14 @@ const HOST_SCRIPT = String.raw`(function () {
 
   function loadServer() {
     try {
+      var editsAtStart = viewerEdits;
       fetch(config.prefsUrl, { credentials: 'same-origin' })
         .then(function (response) { return response.json(); })
         .then(function (body) {
           if (!body || !body.ok || !body.data) { settle(); return; }
           signedIn = body.data.signed_in === true;
-          if (signedIn) {
+          // An answer that arrives after the viewer changed the setting is older than the viewer's choice.
+          if (signedIn && viewerEdits === editsAtStart) {
             var values = body.data.preferences || {};
             for (var name in config.defaults) {
               if (hasOwn.call(config.defaults, name) && typeof values[name] === 'boolean') prefs[name] = values[name];

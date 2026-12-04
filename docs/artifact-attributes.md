@@ -164,9 +164,9 @@ Invariants of the framed variant. Each one has a test:
 - Neither the header nor the iframe's `sandbox` attribute ever contains `allow-same-origin`.
 - `frame-ancestors` names this deployment's origin, on this variant only. Every other artifact response keeps `'none'`.
 - `Cache-Control` is `private, no-store`.
-- The sandbox adds `allow-top-navigation-by-user-activation`, so a link the viewer clicks can leave the frame. Nothing else is added.
+- The sandbox adds nothing beyond `allow-scripts allow-downloads`. Artifacts may not navigate the Duva tab.
 
-The iframe is `sandbox="allow-scripts allow-downloads allow-top-navigation-by-user-activation"` with `allow="autoplay; fullscreen"`.
+The iframe is `sandbox="allow-scripts allow-downloads"` with `allow="autoplay; fullscreen"`.
 
 ### What changes for a framed page
 
@@ -464,6 +464,7 @@ Decided by the owner on 4 December 2026:
 - **Restricted team content reaches a model only for an editor.** A callback may send content from a restricted team to a model only when the requesting user has edit permission on that content. Read-only viewers, anonymous viewers and an artifact acting for them cannot. The model router checks this before it picks any model.
 - **An agent callback names the viewer.** The event sent to the publishing agent says who the viewer is, not only that a viewer acted.
 - **Disable autoplay starts unticked on audio-scroll documents.** A new viewer of a document with section narration hears each section as it scrolls into view, once the browser allows sound, until they tick **Disable autoplay**.
+- **Artifacts may not navigate the Duva tab.** Links open in a new tab (owner, 2026-12-04).
 
 ## Open decisions
 
@@ -472,7 +473,6 @@ These change who pays or who sees data, so the owner decides them:
 - Who pays for a model callback: the artifact's owner, the viewer, or the deployment. `/rt/complete` charges through `reserveEditionUsage` today; this design reuses that call and does not choose the payer.
 - Whether a team can turn callbacks off.
 - Whether **Disable autoplay** also starts unticked for video and audio outside a scroller. The design says yes.
-- Whether the frame keeps `allow-top-navigation-by-user-activation`. With it, a hostile shared artifact can send the Duva tab to another site after one click. The review recommends removing it and opening links in a new tab or through the bridge.
 
 ## Files
 

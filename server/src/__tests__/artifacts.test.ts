@@ -1535,7 +1535,7 @@ describe("attribute artifacts", () => {
     expect(csp).not.toContain("sandbox");
     const html = await res.text();
     expect(html).toContain('id="artifact-frame"');
-    expect(html).toContain('sandbox="allow-scripts allow-downloads allow-top-navigation-by-user-activation"');
+    expect(html).toContain('sandbox="allow-scripts allow-downloads"');
     expect(html).toContain("Disable autoplay");
     expect(html).not.toContain("NARRATION-MARKER");
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
@@ -1560,7 +1560,7 @@ describe("attribute artifacts", () => {
     const nonce = crypto.randomUUID();
     const res = await serve(env, id, `?frame=${nonce}&v=1`);
     const csp = res.headers.get("Content-Security-Policy")!;
-    expect(csp).toContain("sandbox allow-scripts allow-downloads allow-top-navigation-by-user-activation;");
+    expect(csp).toContain("sandbox allow-scripts allow-downloads;");
     expect(csp).toContain(`frame-ancestors https://${new URL(ORIGIN).host}`);
     expect(csp).not.toContain("allow-same-origin");
     const html = await res.text();

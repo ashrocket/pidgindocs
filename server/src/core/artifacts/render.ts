@@ -270,7 +270,7 @@ export interface WrapArtifactInput {
 
 // The sandbox tokens of the framed artifact. Must equal FRAME_SANDBOX in
 // ./frame (frame.ts imports this file, so the literal lives here; a test checks them).
-const FRAMED_SANDBOX = "sandbox allow-scripts allow-downloads allow-top-navigation-by-user-activation";
+const FRAMED_SANDBOX = "sandbox allow-scripts allow-downloads";
 
 // The strict artifact CSP: zero external hosts. 'self' is allowed so this
 // worker origin can supply the mermaid + runtime scripts — the same trust

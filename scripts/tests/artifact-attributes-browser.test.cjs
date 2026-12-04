@@ -35,6 +35,10 @@ const MEDIA_STUB = (policy) => {
     if (policy === 'gesture' && window.__gesture !== true) {
       return Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'));
     }
+    if (policy === 'refuse-first' && window.__refused !== true) {
+      window.__refused = true;
+      return Promise.reject(new DOMException('first play refused', 'NotAllowedError'));
+    }
     if (this.__playing !== true) { this.__playing = true; window.__plays = (window.__plays || 0) + 1; this.__ended = false; this.dispatchEvent(new Event('play')); }
     return Promise.resolve();
   };
@@ -49,7 +53,7 @@ function build(name, entry) {
   return req(path.join(scratch, name + '.cjs'));
 }
 
-async function openContext(browser, mod, { policy, signedIn, cookie, state, getDelayMs = 0 }) {
+async function openContext(browser, mod, { policy, signedIn, cookie, state, getDelayMs = 0, fixture = FIXTURE }) {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   await context.addInitScript(MEDIA_STUB, policy);
   if (cookie) await context.addCookies([cookie]);
@@ -76,7 +80,7 @@ async function openContext(browser, mod, { policy, signedIn, cookie, state, getD
         status: 200,
         contentType: 'text/html',
         headers: { 'Content-Security-Policy': mod.render.artifactCsp(false, ORIGIN, ORIGIN, 'art-1', true) },
-        body: mod.render.wrapArtifactHtml({ content: FIXTURE, title: 'Guide', favicon: '📄', artifactId: 'art-1',
+        body: mod.render.wrapArtifactHtml({ content: fixture, title: 'Guide', favicon: '📄', artifactId: 'art-1',
           sourceKind: 'html', hasCapabilities: false, base: '',
           attributes: { version: 1, frame: { nonce: url.searchParams.get('frame'), parentOrigin: ORIGIN } } }),
       });
@@ -87,6 +91,7 @@ async function openContext(browser, mod, { policy, signedIn, cookie, state, getD
     }
     if (url.pathname === '/api/viewer/preferences' && request.method() === 'GET') {
       if (getDelayMs > 0) await new Promise(r => setTimeout(r, getDelayMs));
+      state.gets++;
       return json({ signed_in: state.signedIn, preferences: state.serverPrefs });
     }
     if (url.pathname === '/api/viewer/preferences' && request.method() === 'PUT') {
@@ -107,7 +112,7 @@ async function openContext(browser, mod, { policy, signedIn, cookie, state, getD
 }
 
 function newState(extra) {
-  return { nonce: randomUUID(), signedIn: false, serverPrefs: { 'autoplay.disabled': false }, puts: [], ...extra };
+  return { nonce: randomUUID(), signedIn: false, serverPrefs: { 'autoplay.disabled': false }, puts: [], gets: 0, ...extra };
 }
 
 async function inner(page) {
@@ -120,6 +125,9 @@ async function inner(page) {
 }
 
 const playing = (frame, id) => frame.evaluate(id => !document.getElementById(id).paused, id);
+
+const VIS_FIXTURE = `<h1 id="top">Visible</h1>
+<video id="vis" data-pidgin-autoplay="visible" controls style="position:absolute;top:100px;left:1000px;width:400px;height:200px"></video>`;
 
 const SESSION = { name: 'session', value: 'abc', domain: 'frame.test', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' };
 
@@ -248,7 +256,8 @@ async function scenarioLeave(browser, mod) {
     const frame = await inner(page);
     await frame.evaluate(() => document.getElementById('out').scrollIntoView());
     await frame.locator('#out').click();
-    await page.waitForURL(`${ORIGIN}/elsewhere`);
+    await page.waitForTimeout(600);
+    assert.equal(page.url(), `${ORIGIN}/a/art-1`);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -279,6 +288,62 @@ async function scenarioStoredPrefFirst(browser, mod, getDelayMs) {
     const frame = await inner(page);
     assert.equal(await frame.evaluate(() => window.__plays || 0), 0);
     assert.equal(await playing(frame, 'vid'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+// A viewer-side play that succeeds must clear the blocked state a refused autoplay left behind.
+async function scenarioRefusedThenPlay(browser, mod) {
+  const state = newState();
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'refuse-first', state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#media-status')).toContainText('Sound is waiting');
+    const frame = await inner(page);
+    assert.equal(await playing(frame, 'vid'), false);
+    await page.locator('#media-toggle').click();
+    await expect.poll(() => playing(frame, 'vid')).toBe(true);
+    await expect(page.locator('#media-status')).not.toContainText('Sound is waiting');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+// Only the position on both axes counts: an element entirely right of the frame does not start.
+async function scenarioVisibleShare(browser, mod) {
+  const state = newState();
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'allow', state, fixture: VIS_FIXTURE });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    const frame = await inner(page);
+    await page.waitForTimeout(800);
+    assert.equal(await playing(frame, 'vid'), false);
+    await frame.evaluate(() => {
+      document.getElementById('vis').style.left = '700px';
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(() => playing(frame, 'vis')).toBe(true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+// A preference answer that arrives after the viewer ticked the box must not undo the tick.
+async function scenarioLatePreference(browser, mod) {
+  const state = newState({ signedIn: true, serverPrefs: { 'autoplay.disabled': false } });
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'allow', cookie: SESSION, state, getDelayMs: 5000 });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#media-bar')).toBeVisible({ timeout: 8000 });
+    await page.locator('#autoplay-disabled').check();
+    await expect.poll(() => state.gets, { timeout: 8000 }).toBe(1);
+    await page.waitForTimeout(300);
+    await expect(page.locator('#autoplay-disabled')).toBeChecked();
+    assert.equal(await page.evaluate(() => localStorage.getItem('pidgin.autoplay.disabled')), 'true');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -320,7 +385,7 @@ async function scenarioPlaySection(browser, mod) {
     await scenarioGesture(browser, mod);
     console.log('PASS not signed in, sound needs a gesture');
     await scenarioLeave(browser, mod);
-    console.log('PASS link leaves the frame');
+    console.log('PASS link does not navigate the Duva tab');
     await scenarioDirect(browser, mod);
     console.log('PASS framed URL opened directly');
     await scenarioStoredPrefFirst(browser, mod, 300);
@@ -329,6 +394,12 @@ async function scenarioPlaySection(browser, mod) {
     console.log('PASS stored preference arrives late, still no sound');
     await scenarioPlaySection(browser, mod);
     console.log('PASS Play starts the section the reader is at');
+    await scenarioRefusedThenPlay(browser, mod);
+    console.log('PASS a viewer play clears a refused autoplay');
+    await scenarioVisibleShare(browser, mod);
+    console.log('PASS visibility counts both axes');
+    await scenarioLatePreference(browser, mod);
+    console.log('PASS a late preference answer does not undo the viewer');
   } finally {
     await browser.close();
   }

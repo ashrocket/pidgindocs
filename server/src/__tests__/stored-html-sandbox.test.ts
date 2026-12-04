@@ -50,7 +50,7 @@ describe("stored HTML always runs in an opaque origin", () => {
 describe("the framed artifact's sandbox", () => {
   it("is the frame sandbox, with frame-ancestors on the host and no same-origin", () => {
     const csp = artifactCsp(false, "https://example.test", "https://example.test", "a1", true);
-    expect(csp.startsWith("sandbox allow-scripts allow-downloads allow-top-navigation-by-user-activation;")).toBe(true);
+    expect(csp.startsWith("sandbox allow-scripts allow-downloads;")).toBe(true);
     expect(csp).toContain("frame-ancestors https://example.test");
     expect(csp).toMatch(/connect-src 'none'/);
     expect(csp).not.toContain("allow-same-origin");

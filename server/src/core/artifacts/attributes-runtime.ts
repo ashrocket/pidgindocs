@@ -224,7 +224,9 @@ const RUNTIME = String.raw`(function () {
     }
     if (p && typeof p.then === 'function') {
       p.then(function () {
-        if (pending === rec) { pending = null; blocked = false; }
+        // Any play that succeeds means sound is no longer waiting, whichever path started it.
+        pending = null;
+        blocked = false;
         report();
       }, function (err) {
         rec.platformStart = false;
@@ -246,11 +248,16 @@ const RUNTIME = String.raw`(function () {
   }
 
   // Rule group: geometry. measure() sets what each trigger wants; it starts nothing itself.
+  // The visible share of the element's area: the overlap on both axes over the whole area.
   function ratio(el) {
     var r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0 && el.parentElement) r = el.parentElement.getBoundingClientRect();
-    var visible = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
-    return Math.max(0, visible) / (r.height || 1);
+    var area = r.width * r.height;
+    if (!(area > 0)) return 0;
+    var w = Math.min(r.right, window.innerWidth) - Math.max(r.left, 0);
+    var h = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+    if (w <= 0 || h <= 0) return 0;
+    return (w * h) / area;
   }
 
   function measureVisible(rec) {

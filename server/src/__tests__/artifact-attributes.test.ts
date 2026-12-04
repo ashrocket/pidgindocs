@@ -51,6 +51,8 @@ describe("attributes", () => {
     expect(contentUsesAttributes('<button data-pidgin-on="clicked:play(#a)">')).toBe(true);
     expect(contentUsesAttributes('<div class="a" data-pidgin-scroller>')).toBe(true);
     expect(contentUsesAttributes("<AUDIO DATA-PIDGIN-AUTOPLAY>")).toBe(true);
+    expect(contentUsesAttributes('<audio title="A > B" data-pidgin-autoplay controls>')).toBe(true);
+    expect(contentUsesAttributes("<p title='x > y'><video data-pidgin-on=\"clicked:play(#v)\">")).toBe(true);
   });
 
   it("ignores look-alikes", () => {
