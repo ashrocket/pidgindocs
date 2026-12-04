@@ -19,7 +19,7 @@ const FIXTURE = `<h1 id="top">Guide</h1>
 <p><button id="listen" data-pidgin-on="clicked:play(#c3)">Listen</button>
 <button id="ask" data-pidgin-on="clicked:ask(explain)" data-pidgin-target="#answer">Ask</button></p>
 <p id="answer">old</p>
-<p><a id="out" href="https://frame.test/elsewhere">out</a></p>
+<p><a id="out" href="https://frame.test/elsewhere">out</a> <a id="js" href="javascript:void(0)">js</a> <a id="frag" href="#top">top</a></p>
 <div style="height:2000px"></div>`;
 
 // Real media needs codecs and a real autoplay policy, so the stub replaces both. Under the
@@ -255,8 +255,41 @@ async function scenarioLeave(browser, mod) {
     await expect(page.locator('#media-bar')).toBeVisible();
     const frame = await inner(page);
     await frame.evaluate(() => document.getElementById('out').scrollIntoView());
+    const opened = context.waitForEvent('page');
     await frame.locator('#out').click();
+    const tab = await opened;
+    await tab.waitForLoadState();
+    assert.equal(tab.url(), `${ORIGIN}/elsewhere`);
+    assert.equal(page.url(), `${ORIGIN}/a/art-1`);
+    const before = context.pages().length;
+    await frame.locator('#js').click();
+    await frame.locator('#frag').click();
+    await page.waitForTimeout(400);
+    assert.equal(context.pages().length, before);
+    assert.equal(page.url(), `${ORIGIN}/a/art-1`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+// The shell opens only validated links from its own frame. Other sources and other schemes open nothing.
+async function scenarioShellRefuses(browser, mod) {
+  const state = newState();
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'allow', state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    const frame = await inner(page);
+    await expect(page.locator('#media-bar')).toBeVisible();
+    const before = context.pages().length;
+    const long = 'https://frame.test/' + 'a'.repeat(2100);
+    for (const href of ['javascript:alert(1)', 'data:text/html,hi', long]) {
+      await frame.evaluate(href => parent.postMessage({ channel: 'artifact-bridge', v: 1, nonce: document.querySelector('script[data-bridge-nonce]').dataset.bridgeNonce, type: 'open-link', href }, '*'), href);
+    }
+    const config = JSON.parse(await page.locator('#artifact-frame-config').textContent());
+    await page.evaluate(cfg => window.postMessage({ channel: cfg.channel, v: cfg.v, nonce: cfg.nonce, type: 'open-link', href: 'https://frame.test/elsewhere' }, '*'), config);
     await page.waitForTimeout(600);
+    assert.equal(context.pages().length, before);
     assert.equal(page.url(), `${ORIGIN}/a/art-1`);
     assert.deepEqual(errors, []);
   } finally {
@@ -385,7 +418,9 @@ async function scenarioPlaySection(browser, mod) {
     await scenarioGesture(browser, mod);
     console.log('PASS not signed in, sound needs a gesture');
     await scenarioLeave(browser, mod);
-    console.log('PASS link does not navigate the Duva tab');
+    console.log('PASS link opens in a new tab and the Duva tab stays put');
+    await scenarioShellRefuses(browser, mod);
+    console.log('PASS shell opens only validated links from the frame');
     await scenarioDirect(browser, mod);
     console.log('PASS framed URL opened directly');
     await scenarioStoredPrefFirst(browser, mod, 300);

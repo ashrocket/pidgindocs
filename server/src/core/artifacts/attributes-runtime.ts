@@ -541,16 +541,18 @@ const RUNTIME = String.raw`(function () {
     if (el) fire('clicked', el, true);
   }
 
-  // A link to another document leaves the frame; a fragment link stays in it.
+  // The frame cannot open windows or move the Duva tab. A link to another document is handed to the
+  // host, which opens it in a new tab. A fragment link, or a scheme the host would not open, is left alone.
   function onLinkClick(e) {
     if (!e.isTrusted || !e.target || !e.target.closest) return;
     var a = e.target.closest('a[href]');
-    if (!a || a.target) return;
+    if (!a) return;
     var u;
     try { u = new URL(a.href, location.href); } catch (err) { return; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
-    if (u.href.split('#')[0] === location.href.split('#')[0]) return;
-    a.target = '_top';
+    if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'mailto:') return;
+    if (u.protocol !== 'mailto:' && u.href.split('#')[0] === location.href.split('#')[0]) return;
+    e.preventDefault();
+    if (u.href.length <= 2048) post('open-link', { href: u.href });
   }
 
   // Rule group: the bridge inbound. The host's checks are repeated here: source, channel, version and nonce.

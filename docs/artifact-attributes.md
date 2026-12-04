@@ -171,7 +171,7 @@ The iframe is `sandbox="allow-scripts allow-downloads"` with `allow="autoplay; f
 ### What changes for a framed page
 
 - **Scrolling.** The iframe fills the window below the document bar and scrolls inside. The artifact's viewport is the frame, so `visible` and `scroll` mean what the author expects.
-- **Links.** A plain link would load its target inside the frame. The runtime sets `target="_top"` on a clicked link that leads to another document over `http` or `https`. Fragment links stay in the frame.
+- **Links.** A clicked link to `http`, `https` or `mailto` is handed to the shell, which opens it in a new tab with `noopener,noreferrer`. Artifacts cannot open windows or move the Duva tab themselves, so the sandbox gets no popup or top-navigation flags. Fragment links scroll inside the frame.
 - **Fragments.** The frame page copies its own `#fragment` onto the iframe URL.
 - **Authentication.** The iframe's request is same-site and carries the `SameSite=Lax` session cookie. The frame page passes `v`, `token` and `expires` through, so a signed share link opens the same artifact.
 - **Printing.** The browser prints the frame page. Reader view remains the way to print.
@@ -193,6 +193,7 @@ Frame to host:
 | `hello` | `runtime: 1`, `features: string[]` | The runtime has started. Sent once. |
 | `media.state` | `playables: number`, `playing: boolean`, `blocked: boolean`, `section: { index, count } \| null` | What the governed playables are doing. |
 | `callback.request` | `id: string`, `kind: "code" \| "model" \| "agent"`, `name: string`, `inputs: { [name]: string }` | The viewer triggered a declared callback. |
+| `open-link` | `href: string` | The viewer clicked a link to `http`, `https` or `mailto`. The shell opens it in a new tab, at most 2048 characters. |
 
 Host to frame:
 

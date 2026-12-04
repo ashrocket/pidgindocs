@@ -96,6 +96,14 @@ describe("attributes", () => {
 });
 
 describe("frame", () => {
+  it("opens links through the shell only for http, https and mailto, with no opener", () => {
+    const host = artifactFrameHostScript();
+    expect(host).toContain("'open-link'");
+    expect(host).toContain("window.open(url.href, '_blank', 'noopener,noreferrer')");
+    expect(host).toContain("href.length > 2048");
+    expect(FRAME_SANDBOX).toBe("allow-scripts allow-downloads");
+  });
+
   it("builds a CSP with nonce script, no unsafe-inline script and no unsafe-eval", () => {
     const csp = artifactFrameCsp("abc", "https://example.test", "/alice");
     expect(csp).toContain("default-src 'none'");

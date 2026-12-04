@@ -167,8 +167,20 @@ const HOST_SCRIPT = String.raw`(function () {
       onMediaState(data);
     } else if (data.type === 'callback.request') {
       onCallbackRequest(data);
+    } else if (data.type === 'open-link') {
+      openLink(data);
     }
   });
+
+  // The frame may not open windows, so the shell opens a link for it, in a new tab with no opener.
+  function openLink(data) {
+    var href = data.href;
+    if (typeof href !== 'string' || href.length > 2048) return;
+    var url;
+    try { url = new URL(href); } catch (e) { return; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return;
+    try { window.open(url.href, '_blank', 'noopener,noreferrer'); } catch (e) {}
+  }
 
   function render() {
     bar.hidden = state.playables === 0;
