@@ -22,13 +22,17 @@ const FIXTURE = `<h1 id="top">Guide</h1>
 <p><a id="out" href="https://frame.test/elsewhere">out</a></p>
 <div style="height:2000px"></div>`;
 
-// Real media needs codecs and a real autoplay policy, so the stub replaces both.
+// Real media needs codecs and a real autoplay policy, so the stub replaces both. Under the
+// 'gesture' policy a frame may play only after its own trusted pointer event, which models a
+// browser that does not pass the shell's activation into the frame.
 const MEDIA_STUB = (policy) => {
+  window.__gesture = false;
+  window.addEventListener('pointerdown', function (e) { if (e.isTrusted) window.__gesture = true; }, true);
   const proto = HTMLMediaElement.prototype;
   Object.defineProperty(proto, 'paused', { configurable: true, get() { return this.__playing !== true; } });
   Object.defineProperty(proto, 'ended', { configurable: true, get() { return this.__ended === true; } });
   proto.play = function () {
-    if (policy === 'gesture' && !navigator.userActivation.hasBeenActive) {
+    if (policy === 'gesture' && window.__gesture !== true) {
       return Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'));
     }
     if (this.__playing !== true) { this.__playing = true; this.__ended = false; this.dispatchEvent(new Event('play')); }

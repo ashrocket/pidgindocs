@@ -249,7 +249,7 @@ sequenceDiagram
   end
 ```
 
-Browsers refuse sound until the viewer has acted, so `blocked` is the normal first state for audio. The runtime keeps the refused playable as pending and retries on the first trusted pointer or key event inside the frame. `allow="autoplay"` lets a browser that delegates activation start sound from the shell's Play button.
+Browsers refuse sound until the viewer has acted, so `blocked` is the normal first state for audio. The runtime keeps the refused playable as pending and retries on the first trusted pointer or key event inside the frame. `allow="autoplay"` lets a browser that delegates activation start sound from the shell's Play button. In Chromium a click in the shell marks the frame as activated too (`navigator.userActivation.hasBeenActive` turns true inside it); that was seen while the browser check was built. Real media and other browsers are not verified yet, so the retry inside the frame stays the path that must always work.
 
 ### Changing the preference
 
