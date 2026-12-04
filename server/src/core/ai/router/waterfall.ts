@@ -6,7 +6,7 @@
  */
 import { breakerAfter, breakerGate, healthKey } from "./breaker";
 import { DECISION_MAX_OUTPUT_TOKENS, buildDecisionCall, narrow, parseDecisionLabels } from "./decision";
-import { applyNarrowing, capable, classAllows, eligible, furthestRefusal, planRoute } from "./eligibility";
+import { applyNarrowing, capable, classAllows, eligible, fixedRefusal, furthestRefusal, planRoute } from "./eligibility";
 import { anyTaskMatches } from "./patterns";
 import type {
   AdapterCall,
@@ -192,6 +192,8 @@ function buildTrace(run: Run, outcome: RouteOutcome): RouteTrace {
     teamId: request.teamId,
     viewerId: request.viewerId,
     artifactId: request.artifactId,
+    artifactVisibility: request.artifactVisibility,
+    sourcePermission: request.sourcePermission,
     inputChars: (request.call.system?.length ?? 0) + request.call.user.length,
     ruleId: run.plan.ruleId,
     decision: run.decision,
@@ -426,6 +428,7 @@ async function screen(run: Run): Promise<RouteOutcome | null> {
 /** Asks the decision rung for labels. Every guard runs before the reservation, so the classifier never sees data it may not receive. */
 async function classify(run: Run, d: DecisionConfig): Promise<DecisionLabels | "invalid" | "unavailable"> {
   const { deps, config, request } = run;
+  if (fixedRefusal(request) !== null) return "unavailable";
   if (!Object.prototype.hasOwnProperty.call(config.rungs, d.rung)) return "unavailable";
   const dRung = config.rungs[d.rung];
   if (!dRung.enabled || !ownerFits(dRung, request.teamId)) return "unavailable";

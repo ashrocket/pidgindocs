@@ -4,7 +4,7 @@
  * that the request's data class forbids never comes out usable, whatever the rules or the
  * decision labels say. Pure functions: no I/O and no model calls.
  */
-import { CALLER_KINDS, DATA_CLASSES, DATA_CLASS_RANK, TASK_KINDS } from "./types";
+import { ARTIFACT_VISIBILITIES, CALLER_KINDS, DATA_CLASSES, DATA_CLASS_RANK, SOURCE_PERMISSIONS, TASK_KINDS } from "./types";
 import type {
   Capabilities,
   DataClass,
@@ -77,6 +77,19 @@ function isNullableId(value: unknown): boolean {
   return true;
 }
 
+/** The first problem with the artifact and permission fields, or null when they are consistent. */
+function artifactProblemOf(request: RouteRequest): string | null {
+  const visibility = request.artifactVisibility;
+  if (request.artifactId === null && visibility !== null) return "bad artifactVisibility";
+  if (request.artifactId !== null && !(ARTIFACT_VISIBILITIES as readonly unknown[]).includes(visibility)) {
+    return "bad artifactVisibility";
+  }
+  if (request.task.startsWith("artifact.") && request.artifactId === null) return "an artifact task needs an artifact";
+  if (!(SOURCE_PERMISSIONS as readonly unknown[]).includes(request.sourcePermission)) return "bad sourcePermission";
+  if (request.caller === "anonymous" && request.sourcePermission === "edit") return "an anonymous caller cannot edit";
+  return null;
+}
+
 function identityProblem(request: RouteRequest): string | null {
   if (!(TASK_KINDS as readonly unknown[]).includes(request.task)) return "unknown task";
   if (!(DATA_CLASSES as readonly unknown[]).includes(request.dataClass)) return "unknown data class";
@@ -86,6 +99,8 @@ function identityProblem(request: RouteRequest): string | null {
   if (!isNullableId(request.artifactId)) return "bad artifactId";
   if (request.caller === "anonymous" && request.viewerId !== null) return "an anonymous caller has no viewer";
   if (request.caller !== "anonymous" && request.viewerId === null) return "a signed-in caller needs a viewer";
+  const artifactProblem = artifactProblemOf(request);
+  if (artifactProblem !== null) return artifactProblem;
   if (typeof request.consent !== "boolean") return "bad consent";
   if (typeof request.idempotencyKey !== "string" || !IDENTIFIER_PATTERN.test(request.idempotencyKey)) {
     return "bad idempotency key";
@@ -121,6 +136,22 @@ export function validateRequest(request: RouteRequest, limits: RouterLimits): st
   if (needs !== null) return needs;
   const deadline = request.deadlineMs;
   if (deadline !== undefined && (!Number.isInteger(deadline) || deadline < 1)) return "bad deadline";
+  return null;
+}
+
+/**
+ * The rules that no configuration can change, checked before any rung and before the decision model.
+ * A public artifact can never call a model. Governed content reaches a model only for a caller who
+ * may edit it: sending a restricted team's content to a model is an act on that content, so it needs
+ * the right to change it, and the right to read it is not enough.
+ */
+export function fixedRefusal(
+  request: Pick<RouteRequest, "artifactId" | "artifactVisibility" | "dataClass" | "sourcePermission" | "caller">,
+): RefusalReason | null {
+  if (request.artifactId !== null && request.artifactVisibility !== "private") return "public_artifact";
+  if (request.dataClass === "governed" && (request.sourcePermission !== "edit" || request.caller === "anonymous")) {
+    return "edit_permission_required";
+  }
   return null;
 }
 
@@ -208,6 +239,9 @@ export function planRoute(config: EffectiveConfig, request: RouteRequest): Route
     refusal,
   });
   if (validateRequest(request, config.limits) !== null) return refuse(null, "invalid_request");
+  // Fixed rules: no configuration, rule, class policy or label can lift these, so they run before any rung.
+  const fixed = fixedRefusal(request);
+  if (fixed !== null) return refuse(null, fixed);
   if (!anyTaskMatches(config.callers[request.caller], request.task)) return refuse(null, "caller_not_allowed");
   if (anyTaskMatches(config.disabledTasks, request.task)) return refuse(null, "not_enabled");
   if (anyTaskMatches(config.consentTasks, request.task) && request.consent !== true) {
@@ -262,6 +296,18 @@ export function applyNarrowing(
 ): RoutePlan {
   if (plan.refusal !== null) return { ...plan, rungs: plan.rungs.map((planned) => ({ ...planned })) };
   const raised = raisedClass(plan.dataClass, narrowing.raiseTo);
+  if (raised === "governed" && plan.dataClass !== "governed") {
+    const fixed = fixedRefusal({ ...request, dataClass: "governed" });
+    if (fixed !== null) {
+      return {
+        ruleId: plan.ruleId,
+        rungs: plan.rungs.map((planned) => ({ rung: planned.rung, skip: planned.skip ?? "data_class" })),
+        maxHops: plan.maxHops,
+        dataClass: raised,
+        refusal: fixed,
+      };
+    }
+  }
   const dropped = new Set(narrowing.dropped);
   const judged = plan.rungs.map((planned) =>
     narrowRung(planned, config, request.task, narrowing, dropped, { raised, original: plan.dataClass }),

@@ -7,17 +7,19 @@ import type { DataClass, RouteRequest, TaskKind } from "../core/ai/router/types"
 import { TIERS, fallbackChain } from "../core/ai/tiers";
 import type { AiTier } from "../core/ai/tiers";
 
-const DATA_CLASSES: DataClass[] = ["public", "team", "governed"];
 const TASK_ENTRIES = Object.entries(TASK_TIERS) as [TaskKind, { tier: AiTier; fallback: boolean }][];
 
 function request(task: TaskKind, dataClass: DataClass, overrides: Partial<RouteRequest> = {}): RouteRequest {
+  const artifact = task.startsWith("artifact.");
   return {
     task,
     dataClass,
     caller: "user",
     teamId: null,
     viewerId: "user-1",
-    artifactId: null,
+    artifactId: artifact ? "artifact-1" : null,
+    artifactVisibility: artifact ? "private" : null,
+    sourcePermission: "edit",
     consent: false,
     needs: { inputTokens: 1000, maxOutputTokens: 16384, tools: false, vision: false, structuredOutput: false, webSearch: false },
     idempotencyKey: "req-00000001",
@@ -78,14 +80,28 @@ describe("parityDeploymentConfig", () => {
     }
   });
 
-  it("lets every usable task reach its whole ladder under every data class", () => {
+  it("lets public and team requests reach the whole ladder of each task", () => {
     const cfg = mergeConfig(parityDeploymentConfig(), null, null, "d0");
     for (const [task, { tier, fallback }] of TASK_ENTRIES) {
-      for (const dataClass of DATA_CLASSES) {
+      for (const dataClass of ["public", "team"] as const) {
         const ids = eligible(planRoute(cfg, request(task, dataClass))).map((rung) => rung.id);
         expect(ids).toEqual(expectedLadder(tier, fallback));
       }
     }
+  });
+
+  it("refuses governed requests with data_class_forbidden and no usable rung for every task", () => {
+    const cfg = mergeConfig(parityDeploymentConfig(), null, null, "d0");
+    for (const [task] of TASK_ENTRIES) {
+      const plan = planRoute(cfg, request(task, "governed"));
+      expect(plan.refusal).toBe("data_class_forbidden");
+      expect(eligible(plan)).toEqual([]);
+    }
+  });
+
+  it("grants governed data to no rung", () => {
+    expect(parityDeploymentConfig().classPolicy.governed).toEqual({ rungs: [], tasks: "all" });
+    expect(validateDeploymentConfig(parityDeploymentConfig()).ok).toBe(true);
   });
 
   it("keeps enhance.research usable on its one rung when web search is needed", () => {
@@ -105,7 +121,7 @@ describe("parityDeploymentConfig", () => {
   it("refuses an anonymous caller with caller_not_allowed for every task", () => {
     const cfg = mergeConfig(parityDeploymentConfig(), null, null, "d0");
     for (const [task] of TASK_ENTRIES) {
-      const plan = planRoute(cfg, request(task, "public", { caller: "anonymous", viewerId: null }));
+      const plan = planRoute(cfg, request(task, "public", { caller: "anonymous", viewerId: null, sourcePermission: "read" }));
       expect(plan.refusal).toBe("caller_not_allowed");
     }
   });

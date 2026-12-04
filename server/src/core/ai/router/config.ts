@@ -476,6 +476,13 @@ const breakerCheck: Check<BreakerPolicy> = (ctx, v, p) => {
   return { failureThreshold, cooldownMs, maxCooldownMs, credentialCooldownMs };
 };
 
+/** The deployment grants governed data to no rung: only a team admin's configuration can. */
+function governedGrantCheck(ctx: Ctx, path: string, policy: ClassPolicy): void {
+  if (policy.rungs === "all" || policy.rungs.length > 0) {
+    fail(ctx, path, "governed data is granted by a team admin only");
+  }
+}
+
 function deploymentCheck(ctx: Ctx, v: unknown, p: string): DeploymentConfig | undefined {
   const o = plainObject(ctx, v, p, DEPLOYMENT_KEYS);
   if (!o) return undefined;
@@ -489,6 +496,7 @@ function deploymentCheck(ctx: Ctx, v: unknown, p: string): DeploymentConfig | un
   const classPolicy = cp && cp.public && cp.team && cp.governed
     ? { public: cp.public, team: cp.team, governed: cp.governed }
     : undefined;
+  if (classPolicy) governedGrantCheck(ctx, join(p, "classPolicy.governed.rungs"), classPolicy.governed);
   const callers = req(ctx, o, p, "callers", callersCheck);
   const consentTasks = req(ctx, o, p, "consentTasks", listOf(taskPatternCheck));
   const limits = req(ctx, o, p, "limits", limitsCheck);

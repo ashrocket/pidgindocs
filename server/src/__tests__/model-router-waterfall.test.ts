@@ -189,7 +189,7 @@ describe("routeModel: hops", () => {
 
   it("applies a rule's maxHops to an artifact ask", async () => {
     const d = harness({ own: fail("server_error"), fast: answer() });
-    const out = await routeModel(d, routerConfig(), routeRequest({ task: "artifact.ask", consent: true }));
+    const out = await routeModel(d, routerConfig(), routeRequest({ task: "artifact.ask", consent: true, artifactId: "artifact-1", artifactVisibility: "private" }));
     expect(out).toMatchObject({ ok: false, refusal: "max_hops" });
     expect(d.adapters.called()).toEqual(["own"]);
   });
@@ -405,7 +405,7 @@ describe("routeModel: idempotency", () => {
 
   it("does not claim the key for a plan refusal, but writes a trace", async () => {
     const d = harness({ own: answer() });
-    const out = await routeModel(d, routerConfig(), routeRequest({ task: "artifact.ask", consent: false }));
+    const out = await routeModel(d, routerConfig(), routeRequest({ task: "artifact.ask", consent: false, artifactId: "artifact-1", artifactVisibility: "private" }));
     expect(out).toMatchObject({ ok: false, refusal: "consent_required" });
     expect(d.idempotency.state.size).toBe(0);
     expect(d.trace.traces).toHaveLength(1);
@@ -791,5 +791,34 @@ describe("routeModel: a throw after a rung was called", () => {
     expect(steps.map((step) => step.rung)).toEqual(["own", "deep", "fast", "house"]);
     expect(steps[0]).toEqual({ rung: "own", verdict: "failed", reason: "server_error" });
     expect(deps.ledger.settled.map((entry) => entry.key)).toEqual(deps.ledger.reserved.map((entry) => entry.key));
+  });
+});
+
+describe("routeModel: fixed rules", () => {
+  it("refuses a public artifact before any call, reservation or key claim", async () => {
+    const d = harness({ own: answer(), deep: answer() });
+    const out = await routeModel(d, routerConfig(), routeRequest({ task: "artifact.complete", artifactId: "artifact-1", artifactVisibility: "public" }));
+    expect(out).toMatchObject({ ok: false, refusal: "public_artifact", hops: 0 });
+    expect(d.adapters.calls).toEqual([]);
+    expect(d.ledger.reserved).toEqual([]);
+    expect(d.idempotency.state.size).toBe(0);
+    expect(d.trace.traces).toHaveLength(1);
+    expect(d.trace.traces[0]).toMatchObject({ outcome: "public_artifact", artifactVisibility: "public" });
+  });
+
+  it("refuses governed content read-only before any call, reservation or key claim", async () => {
+    const d = harness({ own: answer(), house: answer() });
+    const out = await routeModel(d, routerConfig(), routeRequest({ dataClass: "governed", sourcePermission: "read" }));
+    expect(out).toMatchObject({ ok: false, refusal: "edit_permission_required" });
+    expect(d.adapters.calls).toEqual([]);
+    expect(d.ledger.reserved).toEqual([]);
+    expect(d.idempotency.state.size).toBe(0);
+    expect(d.trace.traces[0]).toMatchObject({ sourcePermission: "read" });
+  });
+
+  it("answers governed content for an editor from the rung the policy grants", async () => {
+    const d = harness({ own: answer() });
+    const out = await routeModel(d, routerConfig(), routeRequest({ dataClass: "governed", sourcePermission: "edit" }));
+    expect(out).toMatchObject({ ok: true, rung: "own" });
   });
 });

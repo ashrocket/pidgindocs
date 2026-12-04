@@ -209,3 +209,41 @@ describe("mergeConfig", () => {
     expect(forB.rungs.theirs.ownerTeamId).toBe("team-b");
   });
 });
+
+describe("mergeConfig governed grant", () => {
+  const noGoverned = { rungs: [], tasks: "all" };
+  const withGoverned = (governed: DeploymentConfig["classPolicy"]["governed"]): DeploymentConfig => ({
+    ...deployment,
+    classPolicy: { ...deployment.classPolicy, governed },
+  });
+
+  it("is empty with no team, even when the deployment grants governed to all or to a list of rungs", () => {
+    expect(mergeConfig(withGoverned({ rungs: "all", tasks: "all" }), null, null, "g1").classPolicy.governed).toEqual(noGoverned);
+    expect(mergeConfig(withGoverned({ rungs: ["fast"], tasks: "all" }), null, null, "g2").classPolicy.governed).toEqual(noGoverned);
+  });
+
+  it("is empty for a team with no governed key, even when the deployment grants governed to all", () => {
+    const teamWithoutGoverned: TeamConfig = { ...team, classPolicy: {} };
+    const result = mergeConfig(withGoverned({ rungs: "all", tasks: "all" }), teamWithoutGoverned, "team-a", "g3");
+    expect(result.classPolicy.governed).toEqual(noGoverned);
+  });
+
+  it("is exactly the team's own governed policy, and empty when the team config has no team id", () => {
+    expect(mergeConfig(deployment, team, "team-a", "g4").classPolicy.governed).toEqual({ rungs: ["own"], tasks: "all" });
+    expect(mergeConfig(deployment, team, null, "g5").classPolicy.governed).toEqual(noGoverned);
+  });
+
+  it("falls back to the deployment's public and team policies when the team sets none", () => {
+    const open: DeploymentConfig = {
+      ...deployment,
+      classPolicy: {
+        public: { rungs: ["fast"], tasks: "all" },
+        team: { rungs: "all", tasks: ["enhance.*"] },
+        governed: { rungs: [], tasks: "all" },
+      },
+    };
+    const result = mergeConfig(open, team, "team-a", "g6");
+    expect(result.classPolicy.public).toEqual(open.classPolicy.public);
+    expect(result.classPolicy.team).toEqual(open.classPolicy.team);
+  });
+});

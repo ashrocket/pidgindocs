@@ -83,6 +83,8 @@ export function routeRequest(overrides: Partial<RouteRequest> = {}): RouteReques
     teamId: "team-a",
     viewerId: "user-1",
     artifactId: null,
+    artifactVisibility: null,
+    sourcePermission: "edit",
     consent: false,
     needs: {
       inputTokens: 1000,

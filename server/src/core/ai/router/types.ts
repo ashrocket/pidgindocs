@@ -21,6 +21,18 @@ export const DATA_CLASS_RANK: Readonly<Record<DataClass, number>> = Object.freez
 export const CALLER_KINDS = ["user", "agent", "system", "anonymous"] as const;
 export type CallerKind = (typeof CALLER_KINDS)[number];
 
+/** The stored visibility of an artifact. A public artifact can never call a model: no configuration changes that. */
+export const ARTIFACT_VISIBILITIES = ["private", "public"] as const;
+export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
+
+/**
+ * What the caller may do with the content a request sends, as the server worked it out: `edit`
+ * when they may change it or supplied it themselves, `read` when they may only read it.
+ * Governed content reaches a model only for a caller who may edit it: no configuration changes that.
+ */
+export const SOURCE_PERMISSIONS = ["read", "edit"] as const;
+export type SourcePermission = (typeof SOURCE_PERMISSIONS)[number];
+
 export const TASK_KINDS = [
   "enhance.polish", "enhance.enrich", "enhance.research", "import.design_system",
   "artifact.complete", "artifact.ask", "help.answer", "summarise.audio", "classify",
@@ -233,7 +245,10 @@ export interface TeamConfig {
   decisionEffects: DecisionEffect[];
 }
 
-/** What the engine runs on: the deployment's configuration with one team's configuration merged in. */
+/**
+ * What the engine runs on: the deployment's configuration with one team's configuration merged in.
+ * Its governed class policy is the team's own or grants nothing: the deployment never grants governed data.
+ */
 export interface EffectiveConfig {
   /** Names the two stored revisions, for traces and audit. */
   revision: string;
@@ -273,7 +288,12 @@ export interface RouteRequest {
   teamId: string | null;
   /** The signed-in person or agent on whose behalf the call runs. Null only for an anonymous caller. */
   viewerId: string | null;
+  /** The artifact a request comes from. Every `artifact.` task has one. */
   artifactId: string | null;
+  /** That artifact's stored visibility. Set exactly when `artifactId` is set. */
+  artifactVisibility: ArtifactVisibility | null;
+  /** The caller's permission on the content the request sends. */
+  sourcePermission: SourcePermission;
   /** True when the viewer agreed to this call. Only tasks in `consentTasks` look at it. */
   consent: boolean;
   needs: Needs;
@@ -293,7 +313,8 @@ export type SkipReason =
 export type FailKind = "timeout" | "rate_limited" | "server_error" | "unavailable" | "credential" | "too_large" | "rejected";
 
 export type RefusalReason =
-  | "invalid_request" | "duplicate" | "not_enabled" | "caller_not_allowed" | "consent_required"
+  | "invalid_request" | "public_artifact" | "edit_permission_required"
+  | "duplicate" | "not_enabled" | "caller_not_allowed" | "consent_required"
   | "screened" | "screening_unavailable" | "data_class_forbidden" | "no_capable_rung"
   | "deadline_exceeded" | "over_budget" | "rate_limited" | "unavailable" | "max_hops" | "provider_rejected";
 
@@ -379,6 +400,8 @@ export interface RouteTrace {
   teamId: string | null;
   viewerId: string | null;
   artifactId: string | null;
+  artifactVisibility: ArtifactVisibility | null;
+  sourcePermission: SourcePermission;
   inputChars: number;
   ruleId: string | null;
   decision: { status: DecisionStatus; labels: DecisionLabels | null; effects: string[] };

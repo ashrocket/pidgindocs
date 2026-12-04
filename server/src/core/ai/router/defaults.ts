@@ -64,11 +64,11 @@ export function parityDeploymentConfig(): DeploymentConfig {
     version: ROUTER_SCHEMA_VERSION,
     rungs: COMPLETION_TIERS.map(parityRung),
     rules,
-    // Parity, not a recommendation: no call checks the data class today, so every class may reach every rung and task.
+    // Public and team data reach every rung, as today; governed data is granted by a team admin only, so the deployment grants it nothing.
     classPolicy: {
       public: { rungs: "all", tasks: "all" },
       team: { rungs: "all", tasks: "all" },
-      governed: { rungs: "all", tasks: "all" },
+      governed: { rungs: [], tasks: "all" },
     },
     callers: { user: "all", agent: "all", system: "all", anonymous: [] },
     consentTasks: ["artifact.ask"],

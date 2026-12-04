@@ -21,7 +21,7 @@ function deployment(): DeploymentConfig {
     classPolicy: {
       public: { rungs: "all", tasks: "all" },
       team: { rungs: "all", tasks: "all" },
-      governed: { rungs: ["fast"], tasks: "all" },
+      governed: { rungs: [], tasks: "all" },
     },
     callers: { user: "all", agent: "all", system: "all", anonymous: [] },
     consentTasks: ["artifact.ask"],
@@ -232,7 +232,9 @@ describe("validateDeploymentConfig", () => {
     it.each([
       ["a missing class", (d: DeploymentConfig) => { Reflect.deleteProperty(d.classPolicy, "governed"); }, "classPolicy.governed: is required"],
       ["an unknown rung", (d: DeploymentConfig) => { d.classPolicy.governed.rungs = ["ghost"]; }, "classPolicy.governed.rungs[0]: unknown rung"],
-      ["a rung that may not take governed data", (d: DeploymentConfig) => { d.classPolicy.governed.rungs = ["fast", "deep"]; }, "classPolicy.governed.rungs[1]: rung may not receive governed data"],
+      ["governed rungs of all", (d: DeploymentConfig) => { d.classPolicy.governed.rungs = "all"; }, "classPolicy.governed.rungs: governed data is granted by a team admin only"],
+      ["one governed rung", (d: DeploymentConfig) => { d.classPolicy.governed.rungs = ["fast"]; }, "classPolicy.governed.rungs: governed data is granted by a team admin only"],
+      ["two governed rungs", (d: DeploymentConfig) => { d.classPolicy.governed.rungs = ["fast", "quick"]; }, "classPolicy.governed.rungs: governed data is granted by a team admin only"],
       ["a missing caller kind", (d: DeploymentConfig) => { Reflect.deleteProperty(d.callers, "system"); }, "callers.system: is required"],
       ["an extra caller kind", (d: DeploymentConfig) => { raw(d.callers).guest = "all"; }, "callers.guest: unknown key"],
       ["a budget with no cap", (d: DeploymentConfig) => { Reflect.deleteProperty(d.budgets[0], "maxMicroUsd"); }, "budgets[0]: needs maxCalls or maxMicroUsd"],
@@ -240,6 +242,11 @@ describe("validateDeploymentConfig", () => {
       ["a bad window", (d: DeploymentConfig) => { raw(d.budgets[0]).window = "week"; }, "budgets[0].window: must be one of hour, day, month"],
     ])("rejects %s", (_name, change, message) => {
       expectFails(validateDeploymentConfig(mutate(deployment(), change)), message);
+    });
+
+    it("accepts empty governed rungs with an all or a task-list grant", () => {
+      expect(deploymentErrors(mutate(deployment(), (d) => { d.classPolicy.governed = { rungs: [], tasks: "all" }; }))).toEqual([]);
+      expect(deploymentErrors(mutate(deployment(), (d) => { d.classPolicy.governed = { rungs: [], tasks: ["enhance.*"] }; }))).toEqual([]);
     });
 
     it("accepts a zero call cap", () => {
@@ -360,6 +367,10 @@ describe("validateTeamConfig", () => {
   it("rejects a deployment rule that names a team rung", () => {
     const input = mutate(deployment(), (d) => { d.rules[0].ladder = ["own"]; });
     expect(deploymentErrors(input)).toContain("rules[0].ladder[0]: unknown rung");
+  });
+
+  it("accepts a team that grants governed to its own rung and to a platform rung that takes governed data", () => {
+    expect(teamErrors(mutate(team(), (t) => { t.classPolicy = { governed: { rungs: ["own", "fast"], tasks: "all" } }; }))).toEqual([]);
   });
 
   it("accepts an empty classPolicy and an all grant", () => {

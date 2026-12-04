@@ -5,7 +5,7 @@ export { isTaskPattern, taskMatches, anyTaskMatches } from "./patterns";
 export { checkCustomerEndpoint, hostMatches } from "./endpoint";
 export { validateDeploymentConfig, validateTeamConfig } from "./config";
 export { mergeConfig } from "./merge";
-export { planRoute, applyNarrowing, eligible, validateRequest, matchRule, classAllows, capable, furthestRefusal, refusalFor, SKIP_RANK } from "./eligibility";
+export { planRoute, applyNarrowing, eligible, fixedRefusal, validateRequest, matchRule, classAllows, capable, furthestRefusal, refusalFor, SKIP_RANK } from "./eligibility";
 export { parseDecisionLabels, narrow, buildDecisionCall, selectorMatches, effectApplies, DECISION_SYSTEM_PROMPT, DECISION_MAX_OUTPUT_TOKENS } from "./decision";
 export type { Narrowing } from "./decision";
 export { breakerGate, breakerAfter, healthKey, CLOSED_BREAKER } from "./breaker";

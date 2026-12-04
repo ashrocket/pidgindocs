@@ -399,3 +399,34 @@ describe("routeModel: a refusal from the decision step traces the whole ladder",
     expect(trace(d).steps.every((s) => s.verdict === "skipped")).toBe(true);
   });
 });
+
+describe("routeModel: fixed rules and the decision model", () => {
+  it("does not call the classifier or any rung for governed content read-only", async () => {
+    const d = harness({ own: answer(), fast: fastRung(answer(LABELS())) });
+    const out = await routeModel(d, governedFastConfig(), routeRequest({ dataClass: "governed", sourcePermission: "read" }));
+    expect(d.adapters.calls).toEqual([]);
+    expect(out).toMatchObject({ ok: false, refusal: "edit_permission_required" });
+  });
+
+  it("does not call the classifier or any rung for a public artifact", async () => {
+    const d = harness({ own: answer(), fast: fastRung(answer(LABELS())) });
+    const out = await routeModel(d, withDecision(), routeRequest({ task: "artifact.complete", artifactId: "artifact-1", artifactVisibility: "public" }));
+    expect(d.adapters.calls).toEqual([]);
+    expect(out).toMatchObject({ ok: false, refusal: "public_artifact" });
+  });
+
+  it("lets team content reach the classifier, but not the main rungs once a read-only raise makes it governed", async () => {
+    const d = harness({ own: answer(), deep: answer(), fast: fastRung(answer(LABELS({ sensitivity: "high" }))) });
+    const out = await routeModel(d, withDecision(), routeRequest({ dataClass: "team", sourcePermission: "read" }));
+    expect(classifierCalls(d)).toHaveLength(1);
+    expect(mainCalled(d)).toEqual([]);
+    expect(out).toMatchObject({ ok: false, refusal: "edit_permission_required" });
+    expect(trace(d).effectiveDataClass).toBe("governed");
+  });
+
+  it("calls only the rungs granted for governed data once an editor's raise makes it governed", async () => {
+    const d = harness({ own: answer(), deep: answer(), fast: fastRung(answer(LABELS({ sensitivity: "high" }))) });
+    await routeModel(d, withDecision(), routeRequest({ dataClass: "team", sourcePermission: "edit" }));
+    expect(mainCalled(d)).toEqual(["own"]);
+  });
+});

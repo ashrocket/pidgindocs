@@ -4,6 +4,7 @@ import {
   capable,
   classAllows,
   eligible,
+  fixedRefusal,
   furthestRefusal,
   matchRule,
   planRoute,
@@ -12,6 +13,7 @@ import {
 import type { Narrowing } from "../core/ai/router/decision";
 import {
   DATA_CLASSES,
+  TASK_KINDS,
   type Capabilities,
   type DataClass,
   type EffectiveConfig,
@@ -111,6 +113,8 @@ function request(overrides: Partial<RouteRequest> = {}): RouteRequest {
     teamId: "team-a",
     viewerId: "user-1",
     artifactId: null,
+    artifactVisibility: null,
+    sourcePermission: "edit",
     consent: false,
     needs: {
       inputTokens: 1000,
@@ -240,7 +244,7 @@ describe("request-level refusals", () => {
   });
 
   it("refuses an anonymous caller that a task does not allow", () => {
-    const plan = planRoute(config(), request({ caller: "anonymous", viewerId: null }));
+    const plan = planRoute(config(), request({ caller: "anonymous", viewerId: null, sourcePermission: "read" }));
     expect(plan.refusal).toBe("caller_not_allowed");
     expect(plan.ruleId).toBeNull();
   });
@@ -251,12 +255,12 @@ describe("request-level refusals", () => {
   });
 
   it("requires consent for a consent task", () => {
-    const plan = planRoute(config(), request({ task: "artifact.ask", consent: false }));
+    const plan = planRoute(config(), request({ task: "artifact.ask", consent: false, artifactId: "artifact-1", artifactVisibility: "private" }));
     expect(plan.refusal).toBe("consent_required");
   });
 
   it("plans a consented consent task from its rule with the rule's hop limit", () => {
-    const plan = planRoute(config(), request({ task: "artifact.ask", consent: true }));
+    const plan = planRoute(config(), request({ task: "artifact.ask", consent: true, artifactId: "artifact-1", artifactVisibility: "private" }));
     expect(plan.ruleId).toBe("ask");
     expect(plan.maxHops).toBe(1);
     expect(ids(plan)).toEqual(["own", "fast"]);
@@ -637,5 +641,220 @@ describe("validateRequest ids", () => {
 
   it("accepts ids made of letters, digits and the separators : - _ .", () => {
     expect(validateRequest(request({ teamId: "Team-a_1:x.y" }), limits)).toBeNull();
+  });
+});
+
+/** A configuration that would allow every caller, class and rung, with a decision model on. */
+function permissiveConfig(): EffectiveConfig {
+  const ladder = Object.keys(config().rungs);
+  return config({
+    callers: { user: "all", agent: "all", system: "all", anonymous: "all" },
+    classPolicy: {
+      public: { rungs: "all", tasks: "all" },
+      team: { rungs: "all", tasks: "all" },
+      governed: { rungs: "all", tasks: "all" },
+    },
+    rules: [{ id: "everything", when: {}, ladder }],
+    consentTasks: [],
+    decision: { enabled: true, rung: ladder[0], tasks: "all", onUnavailable: "skip", maxInputChars: 100000, effects: [] },
+  });
+}
+
+describe("fixed rules: public artifacts", () => {
+  const callers = ["user", "agent", "system", "anonymous"] as const;
+  for (const dataClass of DATA_CLASSES) {
+    for (const caller of callers) {
+      it(`refuses a public artifact's ${dataClass} request from a ${caller} caller`, () => {
+        const viewerId = caller === "anonymous" ? null : "user-1";
+        const sourcePermission = caller === "anonymous" ? "read" : "edit";
+        const plan = planRoute(permissiveConfig(), request({ dataClass, caller, viewerId, consent: true, sourcePermission, artifactId: "artifact-1", artifactVisibility: "public" }));
+        expect(plan.refusal).toBe("public_artifact");
+        expect(plan.rungs).toEqual([]);
+        expect(eligible(plan)).toEqual([]);
+      });
+    }
+  }
+});
+
+describe("fixed rules: governed content and edit permission", () => {
+  it("refuses governed content when the caller can only read it, before any rule or rung", () => {
+    const plan = planRoute(permissiveConfig(), request({ dataClass: "governed", sourcePermission: "read" }));
+    expect(plan.refusal).toBe("edit_permission_required");
+    expect(plan.ruleId).toBeNull();
+    expect(eligible(plan)).toEqual([]);
+  });
+
+  it("lets governed content proceed when the caller can edit", () => {
+    const plan = planRoute(permissiveConfig(), request({ dataClass: "governed", sourcePermission: "edit" }));
+    expect(plan.refusal).toBeNull();
+    expect(eligible(plan).length).toBeGreaterThan(0);
+  });
+
+  it("leaves team and public content alone when the caller can only read it", () => {
+    for (const dataClass of ["team", "public"] as const) {
+      const plan = planRoute(permissiveConfig(), request({ dataClass, sourcePermission: "read" }));
+      expect(plan.refusal).toBeNull();
+      expect(eligible(plan).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("fixed rules: the artifact and permission fields are required", () => {
+  const limits = { maxHops: 3, deadlineMs: 60000, maxResponseBytes: 1048576, maxInputChars: 1000 };
+
+  it("names the missing or wrong artifact visibility", () => {
+    const noVisibility: Record<string, unknown> = { ...request({ artifactId: "artifact-1", artifactVisibility: "private" }) };
+    delete noVisibility.artifactVisibility;
+    expect(validateRequest(untyped<RouteRequest>(noVisibility), limits)).toBe("bad artifactVisibility");
+    expect(validateRequest(request({ artifactId: "artifact-1", artifactVisibility: untyped<"public">("shared") }), limits)).toBe("bad artifactVisibility");
+  });
+
+  it("refuses a request with a missing or wrong permission as invalid_request", () => {
+    const noPermission: Record<string, unknown> = { ...request() };
+    delete noPermission.sourcePermission;
+    expect(planRoute(permissiveConfig(), untyped<RouteRequest>(noPermission)).refusal).toBe("invalid_request");
+    expect(planRoute(permissiveConfig(), request({ sourcePermission: untyped<RouteRequest["sourcePermission"]>("admin") })).refusal).toBe("invalid_request");
+  });
+});
+
+const PUBLIC_ARTIFACT = { artifactId: "artifact-1", artifactVisibility: "public" as const };
+const PRIVATE_ARTIFACT = { artifactId: "artifact-1", artifactVisibility: "private" as const };
+const ALL_CALLERS = { user: "all", agent: "all", system: "all", anonymous: "all" } as const;
+
+/** A configuration that tries to lift the fixed rules: every caller and class is granted, and a rule forces the ladder. */
+function overrideConfig(): EffectiveConfig {
+  return config({
+    callers: { ...ALL_CALLERS },
+    classPolicy: {
+      public: { rungs: "all", tasks: "all" },
+      team: { rungs: "all", tasks: "all" },
+      governed: { rungs: "all", tasks: "all" },
+    },
+    consentTasks: [],
+    disabledTasks: [],
+    rules: [
+      { id: "team:force", when: { dataClasses: ["public"] }, ladder: ["own", "deep", "fast", "house"] },
+      { id: "any", when: {}, ladder: ["own", "deep", "fast", "house"] },
+    ],
+  });
+}
+
+describe("fixed rules: a public artifact never calls a model", () => {
+  it.each(TASK_KINDS)("refuses a public artifact's %s request", (task) => {
+    const plan = planRoute(config(), request({ task, consent: true, ...PUBLIC_ARTIFACT }));
+    expect(plan.refusal).toBe("public_artifact");
+    expect(plan.rungs).toEqual([]);
+    expect(plan.ruleId).toBeNull();
+  });
+
+  it.each(["user", "agent", "system"] as const)("refuses a %s caller on any data class", (caller) => {
+    for (const dataClass of ["public", "team", "governed"] as const) {
+      const plan = planRoute(config(), request({ caller, dataClass, sourcePermission: "edit", consent: true, ...PUBLIC_ARTIFACT }));
+      expect(plan.refusal).toBe("public_artifact");
+    }
+  });
+
+  it("no configuration overrides the public artifact rule", () => {
+    const plan = planRoute(overrideConfig(), request({ task: "enhance.enrich", dataClass: "public", ...PUBLIC_ARTIFACT }));
+    expect(plan.refusal).toBe("public_artifact");
+    expect(plan.rungs).toEqual([]);
+  });
+
+  it("plans the same artifact normally when it is private", () => {
+    const plan = planRoute(config(), request({ dataClass: "team", ...PRIVATE_ARTIFACT }));
+    expect(plan.refusal).toBeNull();
+  });
+
+  it("fails closed: a missing visibility refuses, and no artifact is not refused", () => {
+    expect(fixedRefusal({ artifactId: "a", artifactVisibility: null, dataClass: "team", sourcePermission: "edit", caller: "user" })).toBe("public_artifact");
+    expect(fixedRefusal({ artifactId: null, artifactVisibility: null, dataClass: "team", sourcePermission: "edit", caller: "user" })).toBeNull();
+  });
+
+  it("validates the artifact and permission fields", () => {
+    const bad = "bad artifactVisibility";
+    const limits = config().limits;
+    expect(validateRequest(request({ artifactId: "artifact-1", artifactVisibility: null }), limits)).toBe(bad);
+    expect(validateRequest(request({ artifactId: null, artifactVisibility: "private" }), limits)).toBe(bad);
+    expect(validateRequest(request({ artifactId: "artifact-1", artifactVisibility: untyped<RouteRequest["artifactVisibility"]>("unlisted") }), limits)).toBe(bad);
+    expect(validateRequest(request({ task: "artifact.ask", artifactId: null }), limits)).toBe("an artifact task needs an artifact");
+    expect(validateRequest(request({ task: "artifact.complete", artifactId: null }), limits)).toBe("an artifact task needs an artifact");
+    expect(validateRequest(request({ sourcePermission: untyped<RouteRequest["sourcePermission"]>("admin") }), limits)).toBe("bad sourcePermission");
+    expect(validateRequest(request({ sourcePermission: untyped<RouteRequest["sourcePermission"]>(undefined) }), limits)).toBe("bad sourcePermission");
+    expect(validateRequest(request({ caller: "anonymous", viewerId: null, sourcePermission: "edit" }), limits)).toBe("an anonymous caller cannot edit");
+  });
+});
+
+describe("fixed rules: governed content needs edit permission", () => {
+  it("refuses governed content read-only and plans it for an editor", () => {
+    const refused = planRoute(config(), request({ task: "enhance.enrich", dataClass: "governed", sourcePermission: "read" }));
+    expect(refused.refusal).toBe("edit_permission_required");
+    expect(refused.rungs).toEqual([]);
+    const planned = planRoute(config(), request({ task: "enhance.enrich", dataClass: "governed", sourcePermission: "edit" }));
+    expect(planned.refusal).toBeNull();
+    expect(eligible(planned).map((rung) => rung.id)).toEqual(["own", "house"]);
+  });
+
+  it.each(["user", "agent", "system"] as const)("gates a %s caller's governed content on edit permission", (caller) => {
+    const refused = planRoute(config(), request({ caller, dataClass: "governed", sourcePermission: "read" }));
+    expect(refused.refusal).toBe("edit_permission_required");
+    const planned = planRoute(config(), request({ caller, dataClass: "governed", sourcePermission: "edit" }));
+    expect(planned.refusal).toBeNull();
+  });
+
+  it("refuses an artifact acting for a reader", () => {
+    const readerConfig = config({
+      classPolicy: {
+        public: { rungs: "all", tasks: "all" },
+        team: { rungs: "all", tasks: "all" },
+        governed: { rungs: ["own", "house"], tasks: "all" },
+      },
+    });
+    for (const task of ["artifact.complete", "artifact.ask"] as const) {
+      const read = planRoute(readerConfig, request({ task, consent: true, dataClass: "governed", sourcePermission: "read", ...PRIVATE_ARTIFACT }));
+      expect(read.refusal).toBe("edit_permission_required");
+      const edit = planRoute(readerConfig, request({ task, consent: true, dataClass: "governed", sourcePermission: "edit", ...PRIVATE_ARTIFACT }));
+      expect(edit.refusal).toBeNull();
+    }
+  });
+
+  it("refuses an anonymous caller's governed content even when the config grants anonymous callers", () => {
+    const anonymousConfig = config({ callers: { ...ALL_CALLERS } });
+    const plan = planRoute(anonymousConfig, request({ caller: "anonymous", viewerId: null, dataClass: "governed", sourcePermission: "read" }));
+    expect(plan.refusal).toBe("edit_permission_required");
+  });
+
+  it("does not affect team and public content read-only", () => {
+    expect(planRoute(config(), request({ dataClass: "team", sourcePermission: "read" })).refusal).toBeNull();
+    expect(planRoute(config(), request({ dataClass: "public", sourcePermission: "read" })).refusal).toBeNull();
+  });
+
+  it("no configuration overrides the edit permission rule", () => {
+    const forced = overrideConfig();
+    forced.rules = [{ id: "force", when: { dataClasses: ["governed"] }, ladder: ["own", "house"] }, ...forced.rules];
+    const plan = planRoute(forced, request({ dataClass: "governed", sourcePermission: "read" }));
+    expect(plan.refusal).toBe("edit_permission_required");
+  });
+
+  it("checks the public artifact rule before the edit permission rule", () => {
+    const plan = planRoute(config(), request({ dataClass: "governed", sourcePermission: "read", ...PUBLIC_ARTIFACT }));
+    expect(plan.refusal).toBe("public_artifact");
+  });
+
+  it("refuses a narrowing that raises a team request to governed for a reader, and keeps the edit path", () => {
+    const plan = planRoute(config(), request({ dataClass: "team", sourcePermission: "read" }));
+    const order = eligible(plan).map((rung) => rung.id);
+    const raise = narrowing({ refuse: false, raiseTo: "governed", dropped: [], order, applied: ["x"] });
+    const refused = applyNarrowing(plan, config(), request({ dataClass: "team", sourcePermission: "read" }), raise);
+    expect(refused.refusal).toBe("edit_permission_required");
+    expect(refused.dataClass).toBe("governed");
+    expect(eligible(refused)).toEqual([]);
+    const refusedToo = applyNarrowing(plan, config(), request({ dataClass: "team", sourcePermission: "read" }), { ...raise, refuse: true });
+    expect(refusedToo.refusal).toBe("edit_permission_required");
+    const editPlan = planRoute(config(), request({ dataClass: "team", sourcePermission: "edit" }));
+    const edited = applyNarrowing(editPlan, config(), request({ dataClass: "team", sourcePermission: "edit" }), {
+      ...raise,
+      order: eligible(editPlan).map((rung) => rung.id),
+    });
+    expect(eligible(edited).map((rung) => rung.id)).toEqual(["own", "house"]);
   });
 });

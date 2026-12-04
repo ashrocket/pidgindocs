@@ -39,6 +39,19 @@ The last column describes core's own call sites. Core's default content policy r
 - **Payer**: who is charged for a rung: the team's own provider account (`customer`), or the plan's AI allowance (`plan`).
 - **Hop**: one call to a rung. A rung that a guard removes is not a hop.
 
+## Fixed rules (owner, 4 December 2026)
+
+The owner fixed two rules. No configuration field, rule, class policy, team setting or decision-model label changes them, and the code that enforces them (`fixedRefusal` in `eligibility.ts`) reads no configuration.
+
+1. **A public artifact never calls a model.** A request that carries an artifact whose stored visibility is not `private` is refused as `public_artifact`, for every task, caller and data class. Every `artifact.` task must carry its artifact, so the rule cannot be avoided by leaving the artifact out, and a missing visibility counts as public.
+2. **Governed content reaches a model only for a caller who may edit it.** A request of the `governed` class whose `sourcePermission` is not `edit` is refused as `edit_permission_required`. That covers a read-only viewer, an artifact acting for one, and an anonymous viewer. The reason: a restricted team limits who may change its content, and sending that content to a model is an act on the content, so it needs the same right as changing it. Reading alone is not enough. An editor's request still reaches only the rungs that the team admin granted for governed data.
+
+`planRoute` applies both straight after the well-formedness check, before any rule is matched, any rung is considered or the decision model is called. A refused request claims no idempotency key, reserves nothing, calls no adapter and writes one trace.
+
+The second rule also holds after the decision step. When a label raises a request to `governed`, a caller without edit permission is refused as `edit_permission_required` and no rung is called.
+
+Governed data is granted by a team admin only. The validator refuses a deployment configuration that grants `governed` to any rung, the merge ignores such a grant, and a team that has set no governed policy grants nothing.
+
 ## The ladder
 
 | Source | Where the model runs | Payer | Who else handles the content |
@@ -83,6 +96,8 @@ The caller of the router is server code. It fills in every field from what the s
 | `teamId` | the team that owns the content | which team configuration is merged; whose customer rungs may be used; budgets |
 | `viewerId`, `artifactId` | the signed-in person or agent, and the artifact for an artifact task | budgets, traces. Never sent to a model |
 | `consent` | the stored consent for this viewer, artifact and callback | the consent check |
+| `artifactVisibility` | the stored visibility of the artifact the request comes from; set exactly when `artifactId` is | the fixed rule that a public artifact never calls a model |
+| `sourcePermission` | the caller's permission on the content the request sends, `read` or `edit`, as the server worked it out | the fixed rule that governed content needs edit permission |
 | `needs` | the call site's estimate of input tokens, its output limit, and whether it needs tools, vision, structured output or web search | the capability guard and the cost reservation |
 | `deadlineMs` | the call site | the time left for the whole request; it can lower the configured deadline, not raise it |
 | `idempotencyKey` | the job id, or the callback's request id | duplicate refusal |
@@ -107,10 +122,11 @@ The checks run in a fixed order, and the first failure decides.
 Request-level checks, before any rung is considered:
 
 1. The request is well formed. Otherwise `invalid_request`.
-2. The caller's kind may run the task (`callers` in the deployment configuration). Otherwise `caller_not_allowed`.
-3. The team has not turned the task off (`disabledTasks`). Otherwise `not_enabled`.
-4. A task that needs consent has it (`consentTasks`). Otherwise `consent_required`.
-5. A rule matches and its ladder is not empty. Otherwise `not_enabled`.
+2. Neither fixed rule refuses it. Otherwise `public_artifact` or `edit_permission_required`.
+3. The caller's kind may run the task (`callers` in the deployment configuration). Otherwise `caller_not_allowed`.
+4. The team has not turned the task off (`disabledTasks`). Otherwise `not_enabled`.
+5. A task that needs consent has it (`consentTasks`). Otherwise `consent_required`.
+6. A rule matches and its ladder is not empty. Otherwise `not_enabled`.
 
 Then each rung of the ladder passes through the guards, in this order. The first guard a rung fails is recorded as its skip reason.
 
@@ -223,6 +239,8 @@ type RouteOutcome =
 | Refusal | Meaning |
 | --- | --- |
 | `invalid_request` | the server code built a bad request |
+| `public_artifact` | the request comes from a public artifact (fixed rule) |
+| `edit_permission_required` | governed content, and the caller may not edit it (fixed rule) |
 | `duplicate` | the idempotency key is in flight or done |
 | `not_enabled` | no rule, an empty ladder, a task the team turned off, or only disabled rungs |
 | `caller_not_allowed` | this kind of caller may not run the task |
@@ -252,6 +270,7 @@ The classifier's answer is model output over text that may be hostile, so it is 
 - **Only the exact shape counts.** `parseDecisionLabels` accepts one JSON object with exactly those three keys and those values, at most 200 characters, with nothing around it. Anything else, including a valid object with one extra key, is no labels at all.
 - **A wrong label costs quality, not safety.** A classifier steered into "hard" gives the ladder the admin configured. One steered into "easy" gives a cheaper model. Neither reaches a rung the guards removed.
 - **It sees only what its own rung may see.** The decision rung passes the same ownership, data-class and capability guards for the request's class before it is called. If governed content may not reach that rung, the classifier is not called.
+- **A raise keeps the fixed rule.** A request that a label raises to `governed` needs edit permission like any governed request, or it is refused.
 - **Its text goes nowhere.** The answer is parsed into the three labels and discarded. It is never added to the main prompt and never written to the trace.
 - **Failure is configured.** When the classifier cannot run, fails or answers badly, `onUnavailable` decides: `skip` runs the ladder without narrowing (the default, because the guards are the boundary and the decision model is a screen), and `refuse` returns `screening_unavailable`.
 
@@ -378,7 +397,7 @@ The example shows the shape. It is not the configuration that ships: phase one s
 | Platform rungs, their tiers, capabilities and data-class ceilings | sets | cannot change |
 | Customer rungs | sets which endpoint hosts are allowed | adds, for its own team only |
 | Rules | sets the defaults | adds rules that are tried first, naming its own rungs and platform rungs |
-| Class policy | sets the default grant for each class | replaces the grant for its own content, inside each rung's ceiling |
+| Class policy | sets the default grant for `public` and `team`; cannot grant `governed` | replaces the grant for its own content, inside each rung's ceiling; the only source of a `governed` grant |
 | Which callers may run which tasks; which tasks need consent | sets | cannot change |
 | Tasks turned off | no | turns tasks off for its team |
 | Maximum hops | sets | can lower |
@@ -386,7 +405,7 @@ The example shows the shape. It is not the configuration that ships: phase one s
 | Budget limits | sets | adds limits; all apply |
 | Decision model and its effects | sets | adds effects, which run after the operator's |
 
-The data-class guard has two layers. A rung's `dataClasses` list is a ceiling that no rule, policy or label raises, and only the operator sets it on a platform rung. The class policy grants inside that ceiling, and for governed content the grant is the team admin's. So governed content reaches a rung only when the operator allows that rung to receive governed data at all and the team's policy (or, for a team that sets none, the deployment's default) lists it for the task. An operator who has not cleared a provider for governed data leaves `governed` out of that rung's ceiling, and no team setting can put it back.
+The data-class guard has two layers. A rung's `dataClasses` list is a ceiling that no rule, policy or label raises, and only the operator sets it on a platform rung. The class policy grants inside that ceiling, and for governed content the grant is the team admin's. So governed content reaches a rung only when the operator allows that rung to receive governed data at all and the team's own policy lists it for the task. A team that sets no governed policy grants nothing, and the deployment cannot grant it. An operator who has not cleared a provider for governed data leaves `governed` out of that rung's ceiling, and no team setting can put it back.
 
 A rule cannot grant either. A rule that lists a forbidden rung for governed requests produces a ladder in which that rung is skipped.
 
@@ -410,6 +429,7 @@ interface RouteTrace {
   task: TaskKind; caller: CallerKind;
   dataClass: DataClass; effectiveDataClass: DataClass;   // differs only when a label raised it
   teamId: string | null; viewerId: string | null; artifactId: string | null;
+  artifactVisibility: "private" | "public" | null; sourcePermission: "read" | "edit";
   inputChars: number;
   ruleId: string | null;
   decision: { status: "off" | "ok" | "invalid" | "unavailable"; labels: DecisionLabels | null; effects: string[] };
@@ -442,7 +462,7 @@ callModel(env: Env, ctx: ExecutionContext | undefined, request: RouteRequest): P
 
 ### The parity configuration
 
-`parityDeploymentConfig()` in `defaults.ts` is built from `TIERS` and `fallbackChain`, so it cannot drift from the registry. It has one platform rung for each text tier and one rule for each task that exists today, whose ladder is exactly today's tier and fallback chain. A test compares the two. Its class policy grants every class to every rung, because today no call site checks the class. Its capability and timing values are set wide on purpose, so that the router refuses and cuts short nothing that runs today. Anonymous callers get no task. `artifact.ask` has no rule, so it stays `not_enabled`.
+`parityDeploymentConfig()` in `defaults.ts` is built from `TIERS` and `fallbackChain`, so it cannot drift from the registry. It has one platform rung for each text tier and one rule for each task that exists today, whose ladder is exactly today's tier and fallback chain. A test compares the two. Its class policy grants `public` and `team` data to every rung, because today no call site checks the class. It grants `governed` data nothing, because only a team admin can, which is the one place it departs from today's behaviour. Its capability and timing values are set wide on purpose, so that the router refuses and cuts short nothing that runs today. Anonymous callers get no task. `artifact.ask` has no rule, so it stays `not_enabled`.
 
 Parity is a starting point for migration. It is not a recommendation. The recommended class policy is under "Owner decisions".
 
@@ -492,7 +512,7 @@ The handler does what #61's design already lists: it takes the instruction, the 
 
 | `callback.result.error` | Router refusals |
 | --- | --- |
-| `not_enabled` | `not_enabled`, `caller_not_allowed`, `data_class_forbidden`, `no_capable_rung`, `invalid_request` |
+| `not_enabled` | `not_enabled`, `public_artifact`, `edit_permission_required`, `caller_not_allowed`, `data_class_forbidden`, `no_capable_rung`, `invalid_request` |
 | `consent_required` | `consent_required` |
 | `busy` | `rate_limited`, `over_budget`, `duplicate` |
 | `refused` | `screened` |
@@ -530,12 +550,12 @@ The design decides the mechanism. These choices change who pays or who can see d
 
 1. **Who pays for a model callback.** Proposal: the team that owns the artifact, on its own key first and its plan allowance second; never the viewer. See "Who pays for a model callback".
 2. **The figures for limits and prices.** The call and cost caps for artifact tasks, the per-team monthly cap, whether a call on a team's own key carries any platform charge, what plan allowance each plan includes, and whether the ledger starts reserving real amounts (see "Budget and falling through"). The design supplies the mechanism and #61's two call limits, and no prices.
-3. **Whether a public artifact may call a model.** Proposal: no, as #61's design says. The router's default gives an anonymous caller no task, and the proposed `ask` rule matches `team` content only. Allowing it later is a configuration change, with the artifact's team paying.
-4. **Whether governed content may reach a model, and the default.** Core's call sites do not consult the restricted-team policy, except when a document is published to a restricted team with enhancement on. So, unless an edition adds a check of its own, a restricted team's content can reach the deployment's models through a private-draft enhancement, an audio summary and a runtime completion. The parity configuration keeps core's behaviour, so that migration changes nothing. Proposal for after migration: the default grant for `governed` becomes empty, so governed content reaches a model only where a team admin has listed a rung, and the operator leaves `governed` out of the ceiling of any provider not cleared for it. This changes behaviour for restricted teams and needs notice.
-5. **Whether a team's class policy replaces the deployment's grant or can only narrow it.** The design says it replaces it, inside each rung's ceiling, because that is what lets a team admin opt governed content in when the default grant is empty. The cost is that only the ceilings protect a class from a team admin's own choice, so the operator must set them with care. The alternative, a team policy that can only remove rungs and tasks, is safer by default and makes opt-in an operator action.
+3. **Whether a public artifact may call a model.** Decided by the owner on 4 December 2026: no. This is the fixed rule under "Fixed rules". It is not a configuration choice.
+4. **Whether governed content may reach a model, and the default.** Decided by the owner on 4 December 2026: governed content reaches a model only when the requesting user can edit it, and only on rungs the team admin allowed (both under "Fixed rules"). The design reads the second half as "a team that has set no governed policy grants nothing", and builds it in. That changes behaviour: core's call sites do not consult the restricted-team policy today, except when a document is published to a restricted team with enhancement on, so unless an edition adds a check of its own, a restricted team's content can now reach the deployment's models through a private-draft enhancement, an audio summary and a runtime completion. Once those call sites move to the router, a restricted team gets no model call on its content until its admin grants a rung, which needs the team configuration of phase three. Still the owner's: when that takes effect, and the notice to restricted teams.
+5. **Whether a team's class policy replaces the deployment's grant or can only narrow it.** For `governed` this is settled by decision 4: the team's policy is the only grant. For `public` and `team` the design says the team's policy replaces the deployment's, inside each rung's ceiling. The alternative, a team policy that can only remove rungs and tasks, is safer by default.
 6. **Whether a team can turn callbacks off.** Proposal: yes, through `disabledTasks`, which the design includes.
 7. **Whether a team's own key is tried before the platform's rungs or instead of them.** Proposal: before, with the platform rungs kept behind it, because that sends content nowhere it did not already go. A team that wants its key only removes the platform rungs from its rule.
 8. **Whether customer endpoints are limited to a list of known hosts.** Proposal: yes (`known_hosts`), with the list set by the operator. The open mode has the resolution gap described under "Security model".
 9. **Whether an artifact may keep naming its own model for `/rt/complete`.** Proposal: map the name to a tier and retire the direct call.
-10. **Whether an agent callback names the viewer.** The router does not decide this and does not affect it: it never sends a viewer's identity to a model, and the agent callback does not pass through it. The question stays with #61.
+10. **Whether an agent callback names the viewer.** Decided in #61: the agent callback names the viewer. The router does not change this and does not send a viewer's identity to a model.
 11. **How long traces are kept, and whether a team admin sees viewer ids in them.** Proposal: 30 days, and yes for the team's own artifacts.

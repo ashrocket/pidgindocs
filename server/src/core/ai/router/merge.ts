@@ -40,12 +40,13 @@ function mergeRungs(
   return rungs;
 }
 
-/** The effective classPolicy: the team's grant for each class where it sets one, else the deployment's. */
+/** The effective classPolicy: public and team take the team's grant where it sets one, else the deployment's. Governed takes only the team's own grant, else grants nothing, so the deployment never grants it. */
 function mergeClassPolicy(deployment: DeploymentConfig, t: TeamConfig | null): Record<DataClass, ClassPolicy> {
   const classPolicy = {} as Record<DataClass, ClassPolicy>;
   for (const dataClass of DATA_CLASSES) {
     classPolicy[dataClass] = t?.classPolicy[dataClass] ?? deployment.classPolicy[dataClass];
   }
+  classPolicy.governed = t?.classPolicy.governed ?? { rungs: [], tasks: "all" };
   return classPolicy;
 }
 
