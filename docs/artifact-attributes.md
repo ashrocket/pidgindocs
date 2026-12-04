@@ -456,15 +456,22 @@ Authors should give media native `controls`, and should not combine the native `
 
 A hosted edition gets each phase when it pins a core version that contains it. Until then its artifacts are served as before, and the attributes are inert.
 
+## Owner decisions
+
+Decided by the owner on 4 December 2026:
+
+- **A public artifact never calls a model.** The `ask` callback refuses for every public artifact. This is a fixed rule: no team or admin setting can turn it on.
+- **Restricted team content reaches a model only for an editor.** A callback may send content from a restricted team to a model only when the requesting user has edit permission on that content. Read-only viewers, anonymous viewers and an artifact acting for them cannot. The model router checks this before it picks any model.
+- **An agent callback names the viewer.** The event sent to the publishing agent says who the viewer is, not only that a viewer acted.
+
 ## Open decisions
 
 These change who pays or who sees data, so the owner decides them:
 
 - Who pays for a model callback: the artifact's owner, the viewer, or the deployment. `/rt/complete` charges through `reserveEditionUsage` today; this design reuses that call and does not choose the payer.
-- Whether a public artifact may ever carry a model callback. The design says no.
-- Whether content from a restricted team may reach a model through a callback, and whether a team can turn callbacks off.
-- Whether an agent callback names the viewer to the publishing agent, or only says that a viewer acted.
+- Whether a team can turn callbacks off.
 - Whether **Disable autoplay** starts off or on for a new viewer. The design says off.
+- Whether the frame keeps `allow-top-navigation-by-user-activation`. With it, a hostile shared artifact can send the Duva tab to another site after one click. The review recommends removing it and opening links in a new tab or through the bridge.
 
 ## Files
 
