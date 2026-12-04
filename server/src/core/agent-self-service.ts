@@ -14,7 +14,15 @@ import { AGENT_GRANT_LIMIT as GRANT_LIMIT, agentScopeGuard, countedGrantsSql, TE
 import { canAdminWorkspace, canWriteWorkspace, getWorkspaceMembership } from "./workspace";
 import type { AgentIdentity, AgentProjectPermission, Env, WorkspaceRole } from "./types";
 
-export const SELF_MINTED_AGENT_LIMIT = 3;
+/** Active agent keys a member may hold per team (identities with at least one key row). */
+export const SELF_MINTED_KEY_AGENT_LIMIT = 5;
+/** Active sign-in agents a member may hold per team (identities with no key row). */
+export const SELF_MINTED_SIGNIN_AGENT_LIMIT = 3;
+
+/** The cap for the key bucket, or for the sign-in bucket when `signIn` is true. */
+export function selfMintedLimit(signIn?: boolean): number {
+  return signIn ? SELF_MINTED_SIGNIN_AGENT_LIMIT : SELF_MINTED_KEY_AGENT_LIMIT;
+}
 
 /** A cap was reached; `limit` is the cap's name. Maps to HTTP 429. */
 export class AgentQuotaError extends Error {
@@ -87,15 +95,21 @@ async function freeSlug(env: Env, teamId: string, base: string): Promise<string>
   return `${base}-${suffix}`;
 }
 
-async function activeSelfMinted(env: Env, teamId: string, userId: string): Promise<number> {
+/** Counts the member's active self-minted identities in one bucket: key agents, or sign-in agents when `signIn`. */
+async function activeSelfMinted(env: Env, teamId: string, userId: string, signIn?: boolean): Promise<number> {
+  const keyed = signIn ? "NOT EXISTS" : "EXISTS";
   const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM agent_identities
-    WHERE team_id = ? AND created_by_user_id = ? AND self_minted = 1 AND status = 'active'`)
+    WHERE team_id = ? AND created_by_user_id = ? AND self_minted = 1 AND status = 'active'
+      AND ${keyed} (SELECT 1 FROM agent_keys k WHERE k.agent_id = agent_identities.id)`)
     .bind(teamId, userId).first<{ n: number }>();
   return row?.n ?? 0;
 }
 
-const quotaError = () => new AgentQuotaError("self_minted_agents",
-  `You already have ${SELF_MINTED_AGENT_LIMIT} active agents. Revoke one to connect another.`);
+const quotaError = (signIn?: boolean) => signIn
+  ? new AgentQuotaError("self_minted_signin_agents",
+    `You already have ${SELF_MINTED_SIGNIN_AGENT_LIMIT} signed-in agents. Revoke one to connect another app.`)
+  : new AgentQuotaError("self_minted_agents",
+    `You already have ${SELF_MINTED_KEY_AGENT_LIMIT} active agent keys. Revoke one to create another.`);
 
 /** How many times a self-mint plans again after its plan went stale before it reports a conflict. */
 const SELF_MINT_PLAN_ATTEMPTS = 3;
@@ -158,7 +172,7 @@ async function commitSelfMint(env: Env, plan: SelfMintPlan): Promise<CreateAgent
         provider: plan.provider,
         signIn: plan.signIn,
         grants: plan.grants,
-        selfMinted: { activeLimit: SELF_MINTED_AGENT_LIMIT },
+        selfMinted: { activeLimit: selfMintedLimit(plan.signIn) },
         guard: agentScopeGuard(plan.teamId, plan.userId, plan.grants.map((grant) => grant.projectId)),
       });
     } catch (error) {
@@ -175,11 +189,13 @@ async function commitSelfMint(env: Env, plan: SelfMintPlan): Promise<CreateAgent
  * can no longer write (removed or made a viewer), 429 at the active-agent cap,
  * otherwise 409 because the plan went stale (scope narrowed, project archived).
  */
-async function selfMintRefusal(env: Env, input: { teamId: string; userId: string }): Promise<Error> {
+async function selfMintRefusal(env: Env, input: { teamId: string; userId: string; signIn?: boolean }): Promise<Error> {
   if (!canWriteWorkspace(await roleIn(env, input.teamId, input.userId))) {
     return new AgentSelfServiceError("Only team members can connect their own agents.", 403);
   }
-  if (await activeSelfMinted(env, input.teamId, input.userId) >= SELF_MINTED_AGENT_LIMIT) return quotaError();
+  if (await activeSelfMinted(env, input.teamId, input.userId, input.signIn) >= selfMintedLimit(input.signIn)) {
+    return quotaError(input.signIn);
+  }
   return new AgentSelfServiceError(STALE_SELF_MINT, 409);
 }
 
@@ -194,7 +210,9 @@ export async function createSelfAgentIdentity(env: Env, input: {
 }): Promise<CreateAgentIdentityResult> {
   const role = await roleIn(env, input.teamId, input.userId);
   if (!canWriteWorkspace(role)) throw new AgentSelfServiceError("Only team members can connect their own agents.", 403);
-  if (await activeSelfMinted(env, input.teamId, input.userId) >= SELF_MINTED_AGENT_LIMIT) throw quotaError();
+  if (await activeSelfMinted(env, input.teamId, input.userId, input.signIn) >= selfMintedLimit(input.signIn)) {
+    throw quotaError(input.signIn);
+  }
   if (typeof input.name !== "string" || !input.name.trim()) throw new AgentSelfServiceError("name is required", 400);
   if (input.name.trim().length > 100) throw new AgentSelfServiceError("name exceeds 100 characters", 400);
 
