@@ -136,7 +136,7 @@ const RUNTIME = String.raw`(function () {
     if (mode !== 'visible' && mode !== 'scroll' && mode !== 'bound') mode = 'rendered';
     var rec = {
       el: el, mode: mode, anchor: null, group: null, want: false, done: false,
-      auto: false, platformStart: false, platformStop: false, inView: false
+      auto: false, platformStart: false, platformStop: false, inView: false, starting: false
     };
     if (mode === 'scroll') {
       rec.anchor = findAnchor(el);
@@ -210,7 +210,8 @@ const RUNTIME = String.raw`(function () {
 
   // Rule group: starting and stopping. Only sync() starts autoplay, and only start() calls play().
   function start(rec, byViewer) {
-    if (isPlaying(rec.el)) return;
+    // A play still in flight counts as started, so a second sync() cannot ask the same element again.
+    if (isPlaying(rec.el) || rec.starting) return;
     displace(rec, byViewer);
     rec.auto = !byViewer;
     rec.platformStart = true;
@@ -222,23 +223,25 @@ const RUNTIME = String.raw`(function () {
       rec.auto = false;
       return;
     }
-    if (p && typeof p.then === 'function') {
-      p.then(function () {
-        // Any play that succeeds means sound is no longer waiting, whichever path started it.
-        pending = null;
-        blocked = false;
-        report();
-      }, function (err) {
-        rec.platformStart = false;
-        rec.auto = false;
-        if (err && err.name === 'NotAllowedError') {
-          blocked = true;
-          pending = rec;
-          pendingByViewer = byViewer;
-        }
-        report();
-      });
-    }
+    if (!p || typeof p.then !== 'function') return;
+    rec.starting = true;
+    p.then(function () {
+      rec.starting = false;
+      // Any play that succeeds means sound is no longer waiting, whichever path started it.
+      pending = null;
+      blocked = false;
+      report();
+    }, function (err) {
+      rec.starting = false;
+      rec.platformStart = false;
+      rec.auto = false;
+      if (err && err.name === 'NotAllowedError') {
+        blocked = true;
+        pending = rec;
+        pendingByViewer = byViewer;
+      }
+      report();
+    });
   }
 
   function stop(rec) {
