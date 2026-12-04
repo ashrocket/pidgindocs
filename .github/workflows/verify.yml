@@ -52,7 +52,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Shared audio intake browser checks
         if: steps.scope.outputs.full != 'false'
-        run: node scripts/tests/audio-intake-web-test.cjs && node scripts/tests/audio-library-state-test.cjs && node --test scripts/tests/worker-template.test.mjs
+        run: node scripts/tests/audio-intake-web-test.cjs && node scripts/tests/audio-library-state-test.cjs && node --test scripts/tests/worker-template.test.mjs && node scripts/tests/artifact-attributes-browser.test.cjs
       - name: Shared inbox browser checks
         if: steps.scope.outputs.full != 'false'
         run: node scripts/tests/workspace-reply-browser.test.mjs

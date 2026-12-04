@@ -4,14 +4,14 @@ import { defineConfig } from "vitest/config";
 // Runs the PidginCore conformance tests against wrangler.conformance.toml,
 // whose entry installs no edition hooks.
 const CONFORMANCE_TESTS = [
-  "apns", "app-shell", "artifact-house-style", "artifact-publication-d1", "artifacts", "audio-assignments", "audio-intake", "auth-utils", "base-path",
+  "apns", "app-shell", "artifact-attributes", "artifact-house-style", "artifact-publication-d1", "artifacts", "audio-assignments", "audio-intake", "auth-utils", "base-path",
   "batch", "builtin-styles", "chat-gchat", "chat-ingest", "commute-routes", "core-boundary", "core-utils", "cron",
   "crypto", "design-system", "design-systems", "design-systems-http", "diagram-zoom", "discuss", "drafts",
   "enhance-anthropic", "identities", "instance-settings",
   "jwks-refetch", "jwt-verify", "library-contract", "library-search", "library-security", "message-blocks", "microsoft365", "middleware", "no-model-ids", "oauth",
   "oauth-login", "operator-reader", "pinned-assets", "playlist", "preview", "publish-markdown", "ratelimit", "rc",
   "reader-entrypoints", "registry", "reply", "reply-isolation", "reply-liveness", "self-host", "setup-auth", "setup-page", "setup-status",
-  "status-folding", "stored-html-sandbox", "theme-palette", "typeset", "webpush", "workspace-overview",
+  "status-folding", "stored-html-sandbox", "theme-palette", "typeset", "viewer-preferences", "webpush", "workspace-overview",
 ].map((name) => `src/__tests__/${name}.test.ts`);
 
 export default defineConfig(async () => ({
