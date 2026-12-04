@@ -228,7 +228,7 @@ export interface ReplyPayload {
 
 export type ApiResponse<T = unknown> =
   | { ok: true; data: T }
-  | { ok: false; error: string };
+  | { ok: false; error: string; access_controls_url?: string };
 
 export interface User {
   id: string;

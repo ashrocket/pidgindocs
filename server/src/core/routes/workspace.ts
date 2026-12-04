@@ -1,6 +1,7 @@
 import { editionRecordMentions, editionResolveMentions, MentionRejected, ProjectNameRejected } from "../edition-hooks";
 import { editionAccessError, editionBrand, editionMemberLimitMessage, editionSingleWorkspaceRefusal, editionTeamCreationError } from "../edition-hooks";
 import { json } from "../utils";
+import { editionAccessControlsUrl } from "../edition-hooks";
 import { resolveCallerUserId, unauthorized } from "../middleware";
 import {
   buildDecisionMemoMarkdown,
@@ -424,7 +425,10 @@ export async function handleSetResourceSharing(request: Request, env: Env): Prom
       teamId: parseString(body.team_id), projectId: parseString(body.project_id) });
     return json({ ok: true, data: result });
   } catch (err) {
-    if (err instanceof SharingError) return json({ ok: false, error: err.message }, err.status);
+    if (err instanceof SharingError) {
+      const accessControlsUrl = err.accessControls ? editionAccessControlsUrl(env) : null;
+      return json({ ok: false, error: err.message, ...(accessControlsUrl ? { access_controls_url: accessControlsUrl } : {}) }, err.status);
+    }
     throw err;
   }
 }

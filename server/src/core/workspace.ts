@@ -563,8 +563,9 @@ export async function shareResourceToWorkspace(env: Env, input: {
 }
 
 
+/** A refusal; `accessControls` marks a governed-team refusal that the response should point to Access controls for. */
 export class SharingError extends Error {
-  constructor(message: string, readonly status = 400) { super(message); }
+  constructor(message: string, readonly status = 400, readonly accessControls = false) { super(message); }
 }
 
 /** Team sharing is explicit and owner-controlled. Public URLs/tokens remain a separate personal-resource feature. */
@@ -578,7 +579,7 @@ export async function setResourceSharing(env: Env, input: {
   const resource = await getWorkspaceResource(env, input.resourceType, input.resourceId);
   if (!resource || resource.user_id !== input.actorId || !await canReadResource(env, input.actorId, resource)) throw new SharingError("resource not found", 404);
   if (await restrictedContentTeams(env, resource.team_id, input.teamId)) {
-    throw new SharingError("Use Access controls to manage document roles.", 403);
+    throw new SharingError("Use Access controls to manage document roles.", 403, true);
   }
   if (input.teamId && resource.team_id && input.teamId !== resource.team_id) throw new SharingError("forbidden", 403);
   const kind = input.resourceType === "artifact" ? "artifact" : "document";
