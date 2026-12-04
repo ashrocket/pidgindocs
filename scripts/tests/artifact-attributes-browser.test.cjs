@@ -35,7 +35,7 @@ const MEDIA_STUB = (policy) => {
     if (policy === 'gesture' && window.__gesture !== true) {
       return Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'));
     }
-    if (this.__playing !== true) { this.__playing = true; this.__ended = false; this.dispatchEvent(new Event('play')); }
+    if (this.__playing !== true) { this.__playing = true; window.__plays = (window.__plays || 0) + 1; this.__ended = false; this.dispatchEvent(new Event('play')); }
     return Promise.resolve();
   };
   proto.pause = function () {
@@ -49,7 +49,7 @@ function build(name, entry) {
   return req(path.join(scratch, name + '.cjs'));
 }
 
-async function openContext(browser, mod, { policy, signedIn, cookie, state }) {
+async function openContext(browser, mod, { policy, signedIn, cookie, state, getDelayMs = 0 }) {
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   await context.addInitScript(MEDIA_STUB, policy);
   if (cookie) await context.addCookies([cookie]);
@@ -86,6 +86,7 @@ async function openContext(browser, mod, { policy, signedIn, cookie, state }) {
         body: mod.attributes.attributesRuntimeScript() });
     }
     if (url.pathname === '/api/viewer/preferences' && request.method() === 'GET') {
+      if (getDelayMs > 0) await new Promise(r => setTimeout(r, getDelayMs));
       return json({ signed_in: state.signedIn, preferences: state.serverPrefs });
     }
     if (url.pathname === '/api/viewer/preferences' && request.method() === 'PUT') {
@@ -267,6 +268,45 @@ async function scenarioDirect(browser, mod) {
   }
 }
 
+async function scenarioStoredPrefFirst(browser, mod, getDelayMs) {
+  const state = newState({ signedIn: true, serverPrefs: { 'autoplay.disabled': true } });
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'allow', cookie: SESSION, state, getDelayMs });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#autoplay-disabled')).toBeChecked({ timeout: 6000 });
+    await expect(page.locator('#media-bar')).toBeVisible();
+    await page.waitForTimeout(600);
+    const frame = await inner(page);
+    assert.equal(await frame.evaluate(() => window.__plays || 0), 0);
+    assert.equal(await playing(frame, 'vid'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function scenarioPlaySection(browser, mod) {
+  const state = newState();
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'gesture', state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#media-status')).toContainText('Sound is waiting');
+    const frame = await inner(page);
+    await frame.evaluate(() => document.getElementById('s3').scrollIntoView());
+    await page.waitForTimeout(300);
+    await page.locator('#media-toggle').click();
+    await page.waitForTimeout(300);
+    await frame.locator('#s3').click();
+    await expect.poll(() => playing(frame, 'c3')).toBe(true);
+    assert.equal(await playing(frame, 'vid'), false);
+    assert.equal(await playing(frame, 'c1'), false);
+    assert.equal(await playing(frame, 'c2'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const mod = {
     frame: build('frame', 'frame.ts'),
@@ -283,6 +323,12 @@ async function scenarioDirect(browser, mod) {
     console.log('PASS link leaves the frame');
     await scenarioDirect(browser, mod);
     console.log('PASS framed URL opened directly');
+    await scenarioStoredPrefFirst(browser, mod, 300);
+    console.log('PASS stored preference arrives before any sound');
+    await scenarioStoredPrefFirst(browser, mod, 2500);
+    console.log('PASS stored preference arrives late, still no sound');
+    await scenarioPlaySection(browser, mod);
+    console.log('PASS Play starts the section the reader is at');
   } finally {
     await browser.close();
   }

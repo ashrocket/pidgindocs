@@ -102,6 +102,8 @@ Playables with `autoplay="scroll"` form a **scroller**: an ordered list of secti
 - The **current section** is the last anchor whose top edge is at or above 45% of the frame's viewport height. Before the first anchor reaches that line there is no current section.
 - The runtime works this out from geometry on scroll, once per animation frame. It does not use `IntersectionObserver`, whose `rootMargin` is ignored for an implicit root inside a cross-origin frame.
 
+The shell's Play button starts the current section's clip. With no current section it resumes what the viewer last paused, and failing that the first playable.
+
 A page that marks its clips `data-autoplay="scroll"` and runs its own observer moves to the platform by renaming the attribute and deleting the script.
 
 ### Triggers and actions
@@ -188,7 +190,7 @@ Frame to host:
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `hello` | `runtime: 1`, `features: string[]` | The runtime has started. Sent once, and again if no `init` arrives. |
+| `hello` | `runtime: 1`, `features: string[]` | The runtime has started. Sent once. |
 | `media.state` | `playables: number`, `playing: boolean`, `blocked: boolean`, `section: { index, count } \| null` | What the governed playables are doing. |
 | `callback.request` | `id: string`, `kind: "code" \| "model" \| "agent"`, `name: string`, `inputs: { [name]: string }` | The viewer triggered a declared callback. |
 
@@ -196,6 +198,7 @@ Host to frame:
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
+| `wait` | none | The host heard `hello` and is still loading the viewer's preferences. `init` follows. |
 | `init` | `prefs: object`, `callbacks: object` | The answer to `hello`: preferences marked for frames, and the callbacks this viewer may use. |
 | `prefs` | `prefs: object` | A preference changed, here or in another tab. |
 | `media.command` | `action: "play" \| "pause"` | The viewer used the shell's control. |
@@ -219,7 +222,7 @@ Two facts limit what those checks prove:
 
 ### Versioning
 
-`v` is an integer and changes only for an incompatible envelope. Both sides ignore a `type` they do not know and fields they do not know, so new messages and fields are added without a new version. The runtime script is cached for an hour, so host and runtime can be one release apart; ignoring the unknown is what makes that safe. `hello.runtime` names the highest version the runtime speaks, and the host answers in the highest version both speak.
+`v` is an integer and changes only for an incompatible envelope. Both sides ignore a `type` they do not know and fields they do not know, so new messages and fields are added without a new version. The runtime script is cached for an hour, so host and runtime can be one release apart; ignoring the unknown is what makes that safe. Today both sides speak version 1 and ignore any other value. `hello.runtime` names the highest version the runtime speaks, so a later host can answer in the highest version both speak.
 
 ### Load and first sound
 
@@ -235,6 +238,9 @@ sequenceDiagram
   W-->>S: signed_in, preferences
   S->>F: iframe src = /a/:id?frame=nonce
   F->>S: hello
+  opt preferences still loading
+    S->>F: wait
+  end
   S->>F: init (prefs)
   Note over F: autoplay.disabled is false, so the triggers run
   F->>F: play()
@@ -248,6 +254,8 @@ sequenceDiagram
     Note over F: still refused in some browsers, so the first trusted click or key inside the frame retries
   end
 ```
+
+The host sends `init` only when the viewer's stored preferences have arrived, failed or timed out after four seconds, so a viewer who disabled autoplay never hears a first second of it. Until then it answers `wait`, and the runtime extends its own fallback from 1.5 to 5 seconds.
 
 Browsers refuse sound until the viewer has acted, so `blocked` is the normal first state for audio. The runtime keeps the refused playable as pending and retries on the first trusted pointer or key event inside the frame. `allow="autoplay"` lets a browser that delegates activation start sound from the shell's Play button. In Chromium a click in the shell marks the frame as activated too (`navigator.userActivation.hasBeenActive` turns true inside it); that was seen while the browser check was built. Real media and other browsers are not verified yet, so the retry inside the frame stays the path that must always work.
 
@@ -420,7 +428,8 @@ The preference itself is a courtesy, not a control. The author's script can call
 | Where the artifact runs | Behaviour |
 | --- | --- |
 | A file on disk, or any host without the runtime | The attributes are inert. Media with `controls` plays when the viewer presses play. |
-| The runtime with no parent (a native app, the framed URL opened directly) | The runtime waits 1.5 seconds for `init`, then runs with default preferences. Triggers work; the shell's controls and the stored preference are absent. |
+| The runtime with no parent (a native app, the framed URL opened directly) | The runtime starts at once with default preferences. Triggers work; the shell's controls and the stored preference are absent, so a native app does not honour **Disable autoplay** until phase two. |
+| The runtime with a parent that never answers | The runtime waits 1.5 seconds for `init`, then runs with default preferences. |
 | The frame page | Everything in this note. |
 
 Authors should give media native `controls`, and should not combine the native `autoplay` attribute with the platform one. A native `autoplay` fires before any script or preference arrives; a later phase rewrites it at serve time so the gate governs it too.

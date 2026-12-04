@@ -58,6 +58,8 @@ const HOST_SCRIPT = String.raw`(function () {
   var prefs = {};
   var signedIn = false;
   var ready = false;
+  // The server's answer about the viewer's preferences has arrived, failed or timed out.
+  var loaded = false;
   var state = { playables: 0, playing: false, blocked: false, section: null };
 
   for (var defaultName in config.defaults) {
@@ -156,7 +158,9 @@ const HOST_SCRIPT = String.raw`(function () {
     if (!data) return;
     if (data.type === 'hello') {
       ready = true;
-      post('init', { prefs: framePrefs(), callbacks: {} });
+      // Init carries the stored preference, so it waits for the server's answer.
+      if (loaded) post('init', { prefs: framePrefs(), callbacks: {} });
+      else post('wait', {});
     } else if (data.type === 'media.state') {
       onMediaState(data);
     } else if (data.type === 'callback.request') {
@@ -199,24 +203,40 @@ const HOST_SCRIPT = String.raw`(function () {
     }
   });
 
+  // Releases the first init. It runs once: when the server answers, fails or runs past the timeout.
+  function settle() {
+    if (loaded) return;
+    loaded = true;
+    render();
+    if (ready) post('init', { prefs: framePrefs(), callbacks: {} });
+  }
+
   function loadServer() {
     try {
       fetch(config.prefsUrl, { credentials: 'same-origin' })
         .then(function (response) { return response.json(); })
         .then(function (body) {
-          if (!body || !body.ok || !body.data) return;
+          if (!body || !body.ok || !body.data) { settle(); return; }
           signedIn = body.data.signed_in === true;
-          if (!signedIn) return;
-          var values = body.data.preferences || {};
-          for (var name in config.defaults) {
-            if (hasOwn.call(config.defaults, name) && typeof values[name] === 'boolean') prefs[name] = values[name];
+          if (signedIn) {
+            var values = body.data.preferences || {};
+            for (var name in config.defaults) {
+              if (hasOwn.call(config.defaults, name) && typeof values[name] === 'boolean') prefs[name] = values[name];
+            }
+            saveLocal();
           }
-          saveLocal();
-          render();
-          if (ready) post('prefs', { prefs: framePrefs() });
+          if (loaded) {
+            render();
+            if (ready) post('prefs', { prefs: framePrefs() });
+          } else {
+            settle();
+          }
         })
-        .then(null, function () {});
-    } catch (e) {}
+        .then(null, function () { settle(); });
+      setTimeout(settle, 4000);
+    } catch (e) {
+      settle();
+    }
   }
 
   window.addEventListener('storage', function (event) {

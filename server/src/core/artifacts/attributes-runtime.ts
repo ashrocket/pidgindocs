@@ -34,6 +34,7 @@ const RUNTIME = String.raw`(function () {
   var pending = null;
   var pendingByViewer = false;
   var lastPaused = null;
+  var fallbackTimer = null;
   var lastReport = null;
   var pendingCalls = {};
   var callSeq = 0;
@@ -399,7 +400,8 @@ const RUNTIME = String.raw`(function () {
 
   function viewerPlay() {
     var first = groups[0];
-    var target = pending || lastPaused || (first && first.current) || records[0];
+    // A refused autoplay the viewer did not ask for must not override the section they are reading.
+    var target = (pendingByViewer && pending) || (first && first.current) || lastPaused || pending || records[0];
     if (!target) return;
     target.done = false;
     pending = null;
@@ -553,6 +555,9 @@ const RUNTIME = String.raw`(function () {
       mergePrefs(d.prefs);
       becomeReady();
       applyPrefs();
+    } else if (d.type === 'wait') {
+      // The host is there and is loading the viewer's preferences, so the runtime waits longer before it falls back to the defaults.
+      if (!ready) { clearTimeout(fallbackTimer); fallbackTimer = setTimeout(becomeReady, 5000); }
     } else if (d.type === 'prefs') {
       mergePrefs(d.prefs);
       applyPrefs();
@@ -592,7 +597,7 @@ const RUNTIME = String.raw`(function () {
       document.addEventListener('click', onLinkClick, true);
       window.addEventListener('message', onMessage);
       post('hello', { runtime: 1, features: ['autoplay', 'on'] });
-      setTimeout(becomeReady, 1500);
+      fallbackTimer = setTimeout(becomeReady, 1500);
     } else {
       becomeReady();
     }

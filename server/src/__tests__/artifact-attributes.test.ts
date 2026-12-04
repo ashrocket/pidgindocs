@@ -172,6 +172,8 @@ describe("frame", () => {
     expect(host).toContain("event.source !== frame.contentWindow");
     expect(host).toContain("'null'");
     expect(host).toContain("not_enabled");
+    expect(host).toContain("'wait'");
+    expect(host).toContain("settle");
     expect(host).not.toContain("innerHTML");
     expect(host).not.toContain("eval(");
     expect(host).not.toContain("`");
