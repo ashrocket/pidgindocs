@@ -10,8 +10,9 @@ import { linkSegments } from "./short-links";
 import { basePath, prefixBasePath, stripBasePath } from "./base-path";
 import { editionRoutes, HOURLY_CRON, WORKSPACE_BACKUP_CRON } from "./edition-routes";
 import { secureCookie } from "./cookies";
-import { TenantWriteRefused, editionAccountActiveSql, editionMeterRequest, editionBlocksRequest, editionAccountSections, editionBrand, editionDocumentAudienceEnabled, editionErrorResponse, editionLoginPage, editionProductName, editionPublicSite, editionReaderLabels, editionSelectedSpace, editionShell } from "./edition-hooks";
+import { TenantWriteRefused, editionAccountActiveSql, editionMeterRequest, editionBlocksRequest, editionAccountSections, editionBrand, editionAccessControlsUrl, editionDocumentAudienceEnabled, editionErrorResponse, editionLoginPage, editionProductName, editionPublicSite, editionReaderLabels, editionSelectedSpace, editionShell } from "./edition-hooks";
 import { messageReadSql } from "./workspace-access";
+import { restrictedContentTeams } from "./content-policy";
 import { Env, EnhanceJob } from "./types";
 import { corsHeaders, json } from "./utils";
 import { logEventName } from "./wire-names";
@@ -59,6 +60,7 @@ import { theme } from "./web/theme";
 import { inboxPage, registryPage, setupPage, statsPage, tocPage } from "./web/index";
 import { handleListHandoffs, handleSetHandoffArchive, handleSetHandoffRead } from "./routes/handoffs";
 import { handleFavorites } from "./routes/favorites";
+import { handleViewerPreferences } from "./routes/viewer-preferences";
 import { handleNotes } from "./routes/notes";
 import { loadMessageBlocks } from "./messages/store";
 import { verifySession, verifyOwnerCredential, unauthorized, resolveApiKeyUser, resolveCallerUserId, resolveSessionUserId } from "./middleware";
@@ -167,6 +169,7 @@ export const coreRouter = {
       if (path === "/api/workspace/feed" && method === "GET") return await handleWorkspaceFeed(request, env);
       if (path === "/api/workspace/overview" && method === "GET") return await handleWorkspaceOverview(request, env);
       { const routed = await editionRoutes().teamsApi?.(routeContext); if (routed) return routed; }
+      if (path === "/api/viewer/preferences") return await handleViewerPreferences(request, env);
       if (path === "/api/favorites" || path.startsWith("/api/favorites/")) return await handleFavorites(request, env);
       if (path === "/api/notes" || path.startsWith("/api/notes/")) return await handleNotes(request, env);
       if (path === "/api/events" && method === "GET") return await handleListEvents(request, env);
@@ -562,7 +565,7 @@ export const coreRouter = {
       // Interactive document viewer — /idoc/:id (scripts run, strict CSP)
       const idocMatch = path.match(/^\/idoc\/([a-f0-9-]+)$/);
       if (idocMatch && method === "GET") {
-        return await handleGetInteractiveDoc(request, env, idocMatch[1], ctx);
+        return await handleGetInteractiveDoc(request, env, idocMatch[1], ctx, editionReaderLabels());
       }
 
       // Artifacts — versioned, self-contained pages at /a/:id.
@@ -964,7 +967,10 @@ export const coreRouter = {
           `SELECT * FROM messages WHERE team_id IS NULL AND type = 'document' AND (doc_key IS NOT NULL OR body IS NOT NULL) AND COALESCE(is_latest, 1) = 1 AND ${messageReadSql("messages")} ORDER BY created_at DESC`
         ).bind(userId, userId).all();
         const tocTeams = await listTeams(env, userId);
-        return withNavShell(tocPage(docs.results, tocTeams, base, editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId, tocTeams) })), shellFor(userId));
+        const governedTeams = new Set<string>();
+        for (const team of tocTeams) if (await restrictedContentTeams(env, team.id)) governedTeams.add(team.id);
+        const access = { governedTeams, accessControlsUrl: editionAccessControlsUrl(env) };
+        return withNavShell(tocPage(docs.results, tocTeams, base, editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId, tocTeams) }), access), shellFor(userId));
       }
       { const routed = await editionRoutes().hostingWorkspacePages?.(routeContext); if (routed) return routed; }
       if ((path === "/audio" || /^\/audio\/[^/]+$/.test(path)) && method === "GET") return await renderAudio(request, env, path);

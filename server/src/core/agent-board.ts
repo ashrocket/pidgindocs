@@ -377,7 +377,10 @@ export interface InsertAgentIdentityInput {
   slug: string;
   provider?: string | null;
   grants: Array<{ projectId: string; permission: AgentProjectPermission }>;
-  /** Self-minted identities count against a per-sponsor active limit inside the insert. */
+  /**
+   * Self-minted identities count against a per-sponsor active limit inside the insert.
+   * Only the new identity's bucket counts: sign-in agents, or key agents otherwise.
+   */
   selfMinted?: { activeLimit: number };
   /** SQL that must still hold when the identity row is written (the caller's authorization). */
   guard?: StatementGuard;
@@ -426,8 +429,9 @@ export async function insertAgentIdentity(
     : env.DB.prepare(`${sql} SELECT ${values.map(() => "?").join(", ")}
         WHERE EXISTS (SELECT 1 FROM agent_identities WHERE id = ?)`).bind(...values, agentId);
   const conditions = [
-    ...(limit === undefined ? [] : [`(SELECT COUNT(*) FROM agent_identities WHERE team_id = ? AND created_by_user_id = ?
-           AND self_minted = 1 AND status = 'active') < ?`]),
+    ...(limit === undefined ? [] : [`(SELECT COUNT(*) FROM agent_identities ai WHERE ai.team_id = ? AND ai.created_by_user_id = ?
+           AND ai.self_minted = 1 AND ai.status = 'active'
+           AND ${input.signIn ? "NOT EXISTS" : "EXISTS"} (SELECT 1 FROM agent_keys k WHERE k.agent_id = ai.id)) < ?`]),
     ...(guard ? [guard.sql] : []),
   ];
   const conditionBinds = [...(limit === undefined ? [] : [input.teamId, input.userId, limit]), ...(guard?.binds ?? [])];

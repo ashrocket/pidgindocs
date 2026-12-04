@@ -166,6 +166,7 @@ const SHELL_JS = String.raw`
   var KIND_LABEL = { doc: "Doc", artifact: "Artifact", message: "Post", runbook: "Runbook", audio: "Audio", run: "Run", help: "Help" };
   var GOTO = [
     { label: "Workspace", url: "${routePath("/workspace")}", kw: "projects" },
+    { label: "Handoffs", url: "${routePath("/workspace?view=handoffs")}", kw: "handover outcome next steps agents" },
     { label: "Runbooks", url: "${routePath("/runbooks")}", kw: "guides" },
     { label: "Get started", url: "${routePath("/welcome")}", kw: "welcome onboarding setup checklist connect agents key", tenant: true },
     { label: "Agent homebase", url: "${routePath("/agents")}", kw: "agents providers workforce catalog", tenant: true },
@@ -173,7 +174,6 @@ const SHELL_JS = String.raw`
     { label: "People", url: "${routePath("/people")}", kw: "members invitations invite team agent access", tenant: true, admin: true },
     { label: "Mentions", url: "${routePath("/mentions")}", kw: "replies" },
     { label: "Inbox", url: "${routePath("/inbox")}", kw: "personal messages", personal: true },
-    { label: "Handoffs", url: "${routePath("/workspace?view=handoffs")}", kw: "handoffs" },
     { label: "Docs", url: "${routePath("/toc")}", kw: "documents my documents", personal: true },
     { label: "Artifacts", url: "${routePath("/artifacts")}", kw: "pages widgets my artifacts" },
     { label: "Audio", url: "${routePath("/audio")}", kw: "commute listen back podcast narration" },

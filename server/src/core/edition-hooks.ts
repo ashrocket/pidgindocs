@@ -272,6 +272,8 @@ export interface EditionHooks {
   errorResponse(error: unknown): Response | null;
   /** True when the deployment serves the document audience route. Core default: false. */
   documentAudienceEnabled(env: Env): boolean;
+  /** The edition's Access controls screen for governed teams, or null when the edition has none. Core default: null. */
+  accessControlsUrl(env: Env): string | null;
   /** MCP tools for agent board credentials and people (for example a security digest). */
   agentBoardTools: readonly EditionMcpTool[];
   /** Handles a tool from agentBoardTools; undefined for any other tool. */
@@ -375,6 +377,7 @@ const PIDGIN_CORE_DEFAULTS: EditionHooks = {
   accountSections: async () => [],
   errorResponse: () => null,
   documentAudienceEnabled: () => false,
+  accessControlsUrl: () => null,
   agentBoardTools: [],
   callAgentBoardTool: async () => undefined,
   workspaceTools: () => [],
@@ -476,6 +479,7 @@ export const editionAccountSections = (env: Env, userId: string | null): Promise
 export const editionReaderLabels = (): ReaderLabels | undefined => hooks.readerLabels;
 export const editionErrorResponse = (error: unknown): Response | null => hooks.errorResponse(error);
 export const editionDocumentAudienceEnabled = (env: Env): boolean => hooks.documentAudienceEnabled(env);
+export const editionAccessControlsUrl = (env: Env): string | null => hooks.accessControlsUrl(env);
 export const editionLoginPage = (env: Env, error?: string, next?: string): Promise<Response> => hooks.loginPage(env, error, next);
 export const editionAgentBoardTools = (): readonly EditionMcpTool[] => hooks.agentBoardTools;
 export const editionCallAgentBoardTool = (input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionBoardToolOutcome | undefined> =>
