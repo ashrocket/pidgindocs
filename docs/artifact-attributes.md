@@ -463,6 +463,7 @@ Decided by the owner on 4 December 2026:
 - **A public artifact never calls a model.** The `ask` callback refuses for every public artifact. This is a fixed rule: no team or admin setting can turn it on.
 - **Restricted team content reaches a model only for an editor.** A callback may send content from a restricted team to a model only when the requesting user has edit permission on that content. Read-only viewers, anonymous viewers and an artifact acting for them cannot. The model router checks this before it picks any model.
 - **An agent callback names the viewer.** The event sent to the publishing agent says who the viewer is, not only that a viewer acted.
+- **Disable autoplay starts unticked on audio-scroll documents.** A new viewer of a document with section narration hears each section as it scrolls into view, once the browser allows sound, until they tick **Disable autoplay**.
 
 ## Open decisions
 
@@ -470,7 +471,7 @@ These change who pays or who sees data, so the owner decides them:
 
 - Who pays for a model callback: the artifact's owner, the viewer, or the deployment. `/rt/complete` charges through `reserveEditionUsage` today; this design reuses that call and does not choose the payer.
 - Whether a team can turn callbacks off.
-- Whether **Disable autoplay** starts off or on for a new viewer. The design says off.
+- Whether **Disable autoplay** also starts unticked for video and audio outside a scroller. The design says yes.
 - Whether the frame keeps `allow-top-navigation-by-user-activation`. With it, a hostile shared artifact can send the Duva tab to another site after one click. The review recommends removing it and opening links in a new tab or through the bridge.
 
 ## Files
