@@ -544,7 +544,7 @@ const RUNTIME = String.raw`(function () {
     if (el) fire('clicked', el, true);
   }
 
-  // The frame cannot open windows or move the Duva tab. A link to another document is handed to the
+  // The frame cannot open windows or move the host page's tab. A link to another document is handed to the
   // host, which opens it in a new tab. A fragment link, or a scheme the host would not open, is left alone.
   function onLinkClick(e) {
     if (!e.isTrusted || !e.target || !e.target.closest) return;
