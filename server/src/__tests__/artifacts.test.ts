@@ -10,6 +10,7 @@ import {
   handleListArtifacts,
   handlePatchArtifact,
   handlePublishArtifact,
+  artifactAssetResponse,
   handleServeArtifact,
   handleShareArtifact,
   handleArtifactTelemetry,
@@ -32,6 +33,7 @@ import { sendPushNotification } from "../core/push/apns";
 import type { Env } from "../core/types";
 import { installEditionHooks } from "../core/edition-hooks";
 import { artifactEditSql, artifactReadSql, messageReadSql } from "../core/workspace-access";
+import { documentBarId } from "../core/wire-names";
 
 // --- Mocks -----------------------------------------------------------------
 
@@ -1487,5 +1489,148 @@ describe("runtime endpoints (rt/storage, rt/complete) reject non-owner callers",
       "does-not-exist"
     );
     expect(res.status).toBe(404);
+  });
+});
+
+describe("attribute artifacts", () => {
+  const GUIDE = '<h1>Guide</h1><p>NARRATION-MARKER</p><audio data-pidgin-autoplay="scroll" controls src="data:audio/wav;base64,UklGRg=="></audio>';
+  const ORIGIN = "https://pidgin.example.com";
+  const OWNER = { Cookie: "session=test-session" };
+
+  async function publishGuide(env: Env): Promise<string> {
+    const { json } = await publish(env, { html: GUIDE, title: "Guide", favicon: "📄" });
+    return json.data.id as string;
+  }
+
+  function serve(env: Env, id: string, query = "", headers: Record<string, string> = OWNER): Promise<Response> {
+    return handleServeArtifact(new Request(`${ORIGIN}/a/${id}${query}`, { headers }), env, id);
+  }
+
+  function frameConfig(html: string): { src: string; nonce: string } {
+    const match = html.match(/<script type="application\/json" id="artifact-frame-config">([\s\S]*?)<\/script>/);
+    return JSON.parse(match![1]) as { src: string; nonce: string };
+  }
+
+  it("serves a plain artifact unchanged, without the attribute runtime or the frame", async () => {
+    const env = makeEnv();
+    const { json } = await publish(env, { html: "<h1>Plain</h1><video autoplay muted></video>", title: "Plain", favicon: "📄" });
+    const res = await serve(env, json.data.id);
+    const html = await res.text();
+    expect(html).not.toContain("attributes.js");
+    const csp = res.headers.get("Content-Security-Policy")!;
+    expect(csp).toContain("sandbox allow-scripts allow-downloads;");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("allow-top-navigation");
+  });
+
+  it("serves the frame page for a browser request to an attribute artifact", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const res = await serve(env, id);
+    expect(res.status).toBe(200);
+    const csp = res.headers.get("Content-Security-Policy")!;
+    expect(csp).toContain("script-src 'nonce-");
+    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).toContain("frame-src");
+    expect(csp).not.toContain("sandbox");
+    const html = await res.text();
+    expect(html).toContain('id="artifact-frame"');
+    expect(html).toContain('sandbox="allow-scripts allow-downloads allow-top-navigation-by-user-activation"');
+    expect(html).toContain("Disable autoplay");
+    expect(html).not.toContain("NARRATION-MARKER");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("passes the frame configuration: the framed URL, its nonce and the version", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const html = await (await serve(env, id)).text();
+    const config = frameConfig(html);
+    const src = new URL(config.src);
+    expect(src.origin).toBe(ORIGIN);
+    expect(src.pathname).toBe(`/a/${id}`);
+    expect(src.searchParams.get("frame")).toBe(config.nonce);
+    expect(src.searchParams.get("v")).toBe("1");
+  });
+
+  it("serves the framed artifact with the sandbox, the bridge and no document bar", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const nonce = crypto.randomUUID();
+    const res = await serve(env, id, `?frame=${nonce}&v=1`);
+    const csp = res.headers.get("Content-Security-Policy")!;
+    expect(csp).toContain("sandbox allow-scripts allow-downloads allow-top-navigation-by-user-activation;");
+    expect(csp).toContain(`frame-ancestors https://${new URL(ORIGIN).host}`);
+    expect(csp).not.toContain("allow-same-origin");
+    const html = await res.text();
+    expect(html).toContain("NARRATION-MARKER");
+    expect(html).toContain("/a/assets/attributes.js");
+    expect(html).toContain(`data-bridge-nonce="${nonce}"`);
+    expect(html).toContain(`data-parent-origin="${ORIGIN}"`);
+    expect(html).not.toContain(documentBarId());
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("answers an invalid frame nonce with the frame page", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const res = await serve(env, id, "?frame=x");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('id="artifact-frame"');
+  });
+
+  it("ignores a frame nonce on a plain artifact", async () => {
+    const env = makeEnv();
+    const { json } = await publish(env, { html: "<h1>Plain</h1><video autoplay muted></video>", title: "Plain", favicon: "📄" });
+    const res = await serve(env, json.data.id, `?frame=${crypto.randomUUID()}`);
+    expect(await res.text()).not.toContain("attributes.js");
+    const csp = res.headers.get("Content-Security-Policy")!;
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("sandbox allow-scripts allow-downloads;");
+  });
+
+  it("gives a caller who cannot read the artifact the same status with or without the frame", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const bare = await serve(env, id, "", {});
+    const framed = await serve(env, id, `?frame=${crypto.randomUUID()}`, {});
+    expect(framed.status).toBe(bare.status);
+    expect(bare.status).toBe(401);
+    for (const res of [bare, framed]) {
+      const html = await res.text();
+      expect(html).not.toContain("NARRATION-MARKER");
+      expect(html).not.toContain("artifact-frame");
+    }
+  });
+
+  it("serves reader view without the attribute runtime or the frame", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const html = await (await serve(env, id, "?reader=1")).text();
+    expect(html).not.toContain("attributes.js");
+    expect(html).not.toContain("artifact-frame");
+  });
+
+  it("serves an app session the artifact directly, under the plain sandbox", async () => {
+    const env = makeEnv();
+    const id = await publishGuide(env);
+    const res = await serve(env, id, "", AUTH);
+    const html = await res.text();
+    expect(html).toContain("NARRATION-MARKER");
+    expect(html).toContain("attributes.js");
+    expect(html).not.toContain("data-bridge-nonce");
+    const csp = res.headers.get("Content-Security-Policy")!;
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("sandbox allow-scripts allow-downloads;");
+  });
+
+  it("serves the attribute runtime script", async () => {
+    const env = makeEnv();
+    const res = await artifactAssetResponse(new Request(`${ORIGIN}/a/assets/attributes.js`), env, "/a/assets/attributes.js");
+    expect(res!.status).toBe(200);
+    expect(res!.headers.get("Content-Type")).toMatch(/^text\/javascript/);
+    expect(res!.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await res!.text()).toContain("artifact-bridge");
   });
 });

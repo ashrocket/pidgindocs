@@ -86,7 +86,9 @@ The same word covers a video, an audio clip and a narration scroller. That is th
 
 Rules that hold for every value:
 
-- Only one platform-started playable sounds at a time. Starting one pauses the others that the platform started.
+- Only one governed playable sounds at a time. When the viewer starts one, the others pause. When the platform starts one, it pauses only what the platform started, and it starts nothing while something the viewer started is playing.
+- When triggers compete, the scroller's current section wins over a `visible` playable, which wins over a `rendered` one. A displaced playable stays paused until the viewer plays it or its trigger fires again.
+- A media element that a binding plays is governed too, with or without `autoplay`.
 - A playable the viewer started (native controls, a `clicked` binding, the shell's Play button) is never paused by the autoplay gate.
 - When **Disable autoplay** is on, the platform starts nothing by itself. Everything the viewer starts still works.
 - Turning the setting on pauses what the platform started. Turning it off evaluates the triggers again.

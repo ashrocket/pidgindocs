@@ -58,6 +58,7 @@ import { theme } from "./web/theme";
 import { inboxPage, registryPage, setupPage, statsPage, tocPage } from "./web/index";
 import { handleListHandoffs, handleSetHandoffArchive, handleSetHandoffRead } from "./routes/handoffs";
 import { handleFavorites } from "./routes/favorites";
+import { handleViewerPreferences } from "./routes/viewer-preferences";
 import { handleNotes } from "./routes/notes";
 import { loadMessageBlocks } from "./messages/store";
 import { verifySession, verifyOwnerCredential, unauthorized, resolveApiKeyUser, resolveCallerUserId, resolveSessionUserId } from "./middleware";
@@ -166,6 +167,7 @@ export const coreRouter = {
       if (path === "/api/workspace/feed" && method === "GET") return await handleWorkspaceFeed(request, env);
       if (path === "/api/workspace/overview" && method === "GET") return await handleWorkspaceOverview(request, env);
       { const routed = await editionRoutes().teamsApi?.(routeContext); if (routed) return routed; }
+      if (path === "/api/viewer/preferences") return await handleViewerPreferences(request, env);
       if (path === "/api/favorites" || path.startsWith("/api/favorites/")) return await handleFavorites(request, env);
       if (path === "/api/notes" || path.startsWith("/api/notes/")) return await handleNotes(request, env);
       if (path === "/api/events" && method === "GET") return await handleListEvents(request, env);

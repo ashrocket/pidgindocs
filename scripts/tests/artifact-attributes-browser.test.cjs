@@ -1,0 +1,287 @@
+// Exercise the artifact frame, the attributes runtime and the media bar in Chromium with synthetic responses.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const { randomUUID } = require('node:crypto');
+const req = createRequire(path.resolve(__dirname, '../../server/package.json'));
+const { buildSync } = req('esbuild');
+const { chromium, expect } = req('@playwright/test');
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-attributes-'));
+const ORIGIN = 'https://frame.test';
+const FIXTURE = `<h1 id="top">Guide</h1>
+<video id="vid" data-pidgin-autoplay muted></video>
+<div style="height:1500px"></div>
+<h2 id="s1">One</h2><audio id="c1" data-pidgin-autoplay="scroll"></audio><div style="height:1200px"></div>
+<h2 id="s2">Two</h2><audio id="c2" data-pidgin-autoplay="scroll"></audio><div style="height:1200px"></div>
+<h2 id="s3">Three</h2><audio id="c3" data-pidgin-autoplay="scroll"></audio>
+<p><button id="listen" data-pidgin-on="clicked:play(#c3)">Listen</button>
+<button id="ask" data-pidgin-on="clicked:ask(explain)" data-pidgin-target="#answer">Ask</button></p>
+<p id="answer">old</p>
+<p><a id="out" href="https://frame.test/elsewhere">out</a></p>
+<div style="height:2000px"></div>`;
+
+// Real media needs codecs and a real autoplay policy, so the stub replaces both.
+const MEDIA_STUB = (policy) => {
+  const proto = HTMLMediaElement.prototype;
+  Object.defineProperty(proto, 'paused', { configurable: true, get() { return this.__playing !== true; } });
+  Object.defineProperty(proto, 'ended', { configurable: true, get() { return this.__ended === true; } });
+  proto.play = function () {
+    if (policy === 'gesture' && !navigator.userActivation.hasBeenActive) {
+      return Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'));
+    }
+    if (this.__playing !== true) { this.__playing = true; this.__ended = false; this.dispatchEvent(new Event('play')); }
+    return Promise.resolve();
+  };
+  proto.pause = function () {
+    if (this.__playing === true) { this.__playing = false; this.dispatchEvent(new Event('pause')); }
+  };
+};
+
+function build(name, entry) {
+  buildSync({ entryPoints: [path.resolve(__dirname, '../../server/src/core/artifacts', entry)], bundle: true,
+    platform: 'node', format: 'cjs', outfile: path.join(scratch, name + '.cjs') });
+  return req(path.join(scratch, name + '.cjs'));
+}
+
+async function openContext(browser, mod, { policy, signedIn, cookie, state }) {
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  await context.addInitScript(MEDIA_STUB, policy);
+  if (cookie) await context.addCookies([cookie]);
+  const seen = { framedCookie: false };
+  await context.route(`${ORIGIN}/**`, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const json = data => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data }) });
+    if (url.pathname === '/a/art-1' && !url.searchParams.has('frame')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        headers: { 'Content-Security-Policy': mod.frame.artifactFrameCsp('n1', ORIGIN, '') },
+        body: mod.frame.artifactFramePage({ base: '', origin: ORIGIN, artifactId: 'art-1', version: 1, title: 'Guide',
+          favicon: '📄', language: 'en', scriptNonce: 'n1', bridgeNonce: state.nonce, barHtml: '<nav id="bar">bar</nav>',
+          barStyle: '', preferences: { defaults: { 'autoplay.disabled': false }, frameNames: ['autoplay.disabled'] },
+          storagePrefix: 'pidgin' }),
+      });
+    }
+    if (url.pathname === '/a/art-1') {
+      const headers = await request.allHeaders();
+      seen.framedCookie = /(^|;\s*)session=abc(;|$)/.test(headers.cookie || '');
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        headers: { 'Content-Security-Policy': mod.render.artifactCsp(false, ORIGIN, ORIGIN, 'art-1', true) },
+        body: mod.render.wrapArtifactHtml({ content: FIXTURE, title: 'Guide', favicon: '📄', artifactId: 'art-1',
+          sourceKind: 'html', hasCapabilities: false, base: '',
+          attributes: { version: 1, frame: { nonce: url.searchParams.get('frame'), parentOrigin: ORIGIN } } }),
+      });
+    }
+    if (url.pathname === '/a/assets/attributes.js') {
+      return route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: mod.attributes.attributesRuntimeScript() });
+    }
+    if (url.pathname === '/api/viewer/preferences' && request.method() === 'GET') {
+      return json({ signed_in: state.signedIn, preferences: state.serverPrefs });
+    }
+    if (url.pathname === '/api/viewer/preferences' && request.method() === 'PUT') {
+      const body = request.postDataJSON();
+      state.puts.push(body);
+      Object.assign(state.serverPrefs, body.preferences);
+      return json({ signed_in: true, preferences: state.serverPrefs });
+    }
+    if (url.pathname === '/elsewhere') {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>elsewhere</title>' });
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  return { context, page, errors, seen };
+}
+
+function newState(extra) {
+  return { nonce: randomUUID(), signedIn: false, serverPrefs: { 'autoplay.disabled': false }, puts: [], ...extra };
+}
+
+async function inner(page) {
+  let found = null;
+  await expect.poll(() => {
+    found = page.frames().find(f => f.url().includes('frame='));
+    return Boolean(found);
+  }, { timeout: 5000 }).toBe(true);
+  return found;
+}
+
+const playing = (frame, id) => frame.evaluate(id => !document.getElementById(id).paused, id);
+
+const SESSION = { name: 'session', value: 'abc', domain: 'frame.test', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' };
+
+async function scenarioSignedIn(browser, mod) {
+  const state = newState({ signedIn: true });
+  const { context, page, errors, seen } = await openContext(browser, mod, { policy: 'allow', cookie: SESSION, state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#media-bar')).toBeVisible();
+    await expect(page.locator('#media-toggle')).toHaveText('Pause');
+    const frame = await inner(page);
+    await expect.poll(() => playing(frame, 'vid')).toBe(true);
+    await expect.poll(() => seen.framedCookie).toBe(true);
+    assert.equal(await frame.evaluate(() => self.origin), 'null');
+    assert.equal(await frame.evaluate(() => (() => { try { localStorage.getItem('x'); return 'ok'; } catch (e) { return e.name; } })()), 'SecurityError');
+
+    await frame.evaluate(() => document.getElementById('s2').scrollIntoView());
+    await expect.poll(() => playing(frame, 'c2')).toBe(true);
+    assert.equal(await playing(frame, 'vid'), false);
+    assert.equal(await playing(frame, 'c1'), false);
+    await expect(page.locator('#media-status')).toHaveText('Section 2 of 3');
+
+    await page.locator('#media-toggle').click();
+    await expect.poll(() => playing(frame, 'c2')).toBe(false);
+    await expect(page.locator('#media-toggle')).toHaveText('Play');
+    await page.locator('#media-toggle').click();
+    await expect.poll(() => playing(frame, 'c2')).toBe(true);
+    await expect(page.locator('#media-toggle')).toHaveText('Pause');
+
+    const config = JSON.parse(await page.locator('#artifact-frame-config').textContent());
+    const nonce = await frame.evaluate(() => document.querySelector('script[data-bridge-nonce]').dataset.bridgeNonce);
+    const forged = [
+      () => frame.evaluate(() => parent.postMessage({ channel: 'artifact-bridge', v: 1, nonce: 'wrong', type: 'media.state', playables: 0, playing: false, blocked: false, section: null }, '*')),
+      () => page.evaluate(cfg => window.postMessage({ channel: cfg.channel, v: cfg.v, nonce: cfg.nonce, type: 'media.state', playables: 0, playing: false, blocked: false, section: null }, '*'), config),
+      () => frame.evaluate(nonce => parent.postMessage({ channel: 'artifact-bridge', v: 1, nonce, type: 'prefs', prefs: { 'autoplay.disabled': true } }, '*'), nonce),
+      () => frame.evaluate(nonce => parent.postMessage({ channel: 'artifact-bridge', v: 1, nonce, type: 'media.state', playables: -1, playing: 'yes', blocked: false, section: null }, '*'), nonce),
+    ];
+    for (const send of forged) {
+      await send();
+      await page.waitForTimeout(400);
+      await expect(page.locator('#media-bar')).toBeVisible();
+      await expect(page.locator('#autoplay-disabled')).not.toBeChecked();
+      assert.deepEqual(state.puts, []);
+    }
+
+    await page.locator('#autoplay-disabled').check();
+    await expect.poll(() => state.puts.length).toBe(1);
+    assert.deepEqual(state.puts[0], { preferences: { 'autoplay.disabled': true } });
+    assert.equal(await page.evaluate(() => localStorage.getItem('pidgin.autoplay.disabled')), 'true');
+    assert.equal(await playing(frame, 'c2'), true);
+
+    await frame.evaluate(() => document.getElementById('s3').scrollIntoView());
+    await page.waitForTimeout(400);
+    assert.equal(await playing(frame, 'c3'), false);
+
+    await frame.locator('#listen').click();
+    await expect.poll(() => playing(frame, 'c3')).toBe(true);
+    await expect.poll(() => playing(frame, 'c2')).toBe(false);
+
+    await frame.locator('#ask').click();
+    await expect(frame.locator('#ask')).toHaveAttribute('data-pidgin-state', 'error');
+    await expect.poll(() => frame.evaluate(() => document.getElementById('answer').textContent.trim())).toBe('');
+
+    await page.locator('#autoplay-disabled').uncheck();
+    await expect.poll(() => state.puts.length).toBe(2);
+    assert.equal(state.puts[1].preferences['autoplay.disabled'], false);
+
+    state.serverPrefs = { 'autoplay.disabled': true };
+    await page.reload();
+    await expect(page.locator('#media-bar')).toBeVisible();
+    await expect(page.locator('#autoplay-disabled')).toBeChecked();
+    const reloaded = await inner(page);
+    await page.waitForTimeout(600);
+    assert.equal(await playing(reloaded, 'vid'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function scenarioGesture(browser, mod) {
+  const state = newState();
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'gesture', state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#media-bar')).toBeVisible();
+    await expect(page.locator('#media-toggle')).toHaveText('Play');
+    await expect(page.locator('#media-status')).toContainText('Sound is waiting');
+    let frame = await inner(page);
+    await page.waitForTimeout(400);
+    assert.equal(await playing(frame, 'vid'), false);
+
+    await page.locator('#media-toggle').click();
+    await page.waitForTimeout(400);
+    assert.equal(await playing(frame, 'vid'), false);
+
+    await frame.locator('#top').click();
+    await expect.poll(() => playing(frame, 'vid')).toBe(true);
+    await expect(page.locator('#media-toggle')).toHaveText('Pause');
+    await expect(page.locator('#media-status')).not.toContainText('Sound is waiting');
+
+    await page.locator('#autoplay-disabled').check();
+    await page.waitForTimeout(400);
+    assert.deepEqual(state.puts, []);
+    assert.equal(await page.evaluate(() => localStorage.getItem('pidgin.autoplay.disabled')), 'true');
+
+    await page.reload();
+    await expect(page.locator('#media-bar')).toBeVisible();
+    await expect(page.locator('#autoplay-disabled')).toBeChecked();
+    frame = await inner(page);
+    await page.waitForTimeout(600);
+    assert.equal(await playing(frame, 'vid'), false);
+    await expect(page.locator('#media-status')).not.toContainText('Sound is waiting');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function scenarioLeave(browser, mod) {
+  const state = newState({ signedIn: true });
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'allow', cookie: SESSION, state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1`);
+    await expect(page.locator('#media-bar')).toBeVisible();
+    const frame = await inner(page);
+    await frame.evaluate(() => document.getElementById('out').scrollIntoView());
+    await frame.locator('#out').click();
+    await page.waitForURL(`${ORIGIN}/elsewhere`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function scenarioDirect(browser, mod) {
+  const state = newState({ signedIn: true });
+  const { context, page, errors } = await openContext(browser, mod, { policy: 'allow', cookie: SESSION, state });
+  try {
+    await page.goto(`${ORIGIN}/a/art-1?frame=${randomUUID()}&v=1`);
+    assert.equal(await page.evaluate(() => self.origin), 'null');
+    await expect.poll(() => page.evaluate(() => !document.getElementById('vid').paused)).toBe(true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+(async () => {
+  const mod = {
+    frame: build('frame', 'frame.ts'),
+    render: build('render', 'render.ts'),
+    attributes: build('attributes-runtime', 'attributes-runtime.ts'),
+  };
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
+  try {
+    await scenarioSignedIn(browser, mod);
+    console.log('PASS signed in, sound allowed');
+    await scenarioGesture(browser, mod);
+    console.log('PASS not signed in, sound needs a gesture');
+    await scenarioLeave(browser, mod);
+    console.log('PASS link leaves the frame');
+    await scenarioDirect(browser, mod);
+    console.log('PASS framed URL opened directly');
+  } finally {
+    await browser.close();
+  }
+  console.log('artifact attributes browser checks passed');
+})().catch(error => { console.error(error); process.exitCode = 1; })
+  .finally(() => fs.rmSync(scratch, { recursive: true, force: true }));

@@ -1,6 +1,7 @@
 import { Marked } from "marked";
 import type { CompiledDesignSystem } from "../documents/design-system";
 import { appPath } from "../base-path";
+import { attributesBlock } from "./attributes";
 
 // Serve-time wrapping for artifacts (Claude Code artifact parity): authors
 // write body content only; the host supplies the <!doctype html> skeleton, a
@@ -263,18 +264,27 @@ export interface WrapArtifactInput {
     nonce: string;
     parentOrigin: string;
   };
+  // The attribute runtime is added when the content carries a platform attribute.
+  attributes?: { version: number; frame?: { nonce: string; parentOrigin: string } };
 }
+
+// The sandbox tokens of the framed artifact. Must equal FRAME_SANDBOX in
+// ./frame (frame.ts imports this file, so the literal lives here; a test checks them).
+const FRAMED_SANDBOX = "sandbox allow-scripts allow-downloads allow-top-navigation-by-user-activation";
 
 // The strict artifact CSP: zero external hosts. 'self' is allowed so this
 // worker origin can supply the mermaid + runtime scripts — the same trust
 // model as claudeusercontent.com hosting Claude's renderers. connect-src
 // opens to 'self' ONLY for capability-declaring artifacts, whose runtime
-// calls are answered exclusively by /api/artifacts/:id/rt/*.
-export function artifactCsp(hasCapabilities: boolean, frameAncestor = "'none'", origin?: string, artifactId?: string): string {
+// calls are answered exclusively by /api/artifacts/:id/rt/*. The framed variant
+// (served inside the frame page) swaps the sandbox for FRAMED_SANDBOX; it never
+// carries allow-same-origin.
+export function artifactCsp(hasCapabilities: boolean, frameAncestor = "'none'", origin?: string, artifactId?: string, framed = false): string {
   const assets = origin ? `${origin}/a/assets/` : "'self'";
   const runtime = hasCapabilities && origin && artifactId ? `${origin}/api/artifacts/${encodeURIComponent(artifactId)}/rt/` : "'none'";
+  const sandbox = framed ? FRAMED_SANDBOX : "sandbox allow-scripts allow-downloads";
   return (
-    `sandbox allow-scripts allow-downloads; default-src 'none'; script-src ${assets} 'unsafe-inline'; style-src 'unsafe-inline'; ` +
+    `${sandbox}; default-src 'none'; script-src ${assets} 'unsafe-inline'; style-src 'unsafe-inline'; ` +
     "img-src data: blob:; font-src data:; media-src data: blob:; " +
     `connect-src ${runtime}; form-action 'none'; base-uri 'none'; object-src 'none'; ` +
     `frame-ancestors ${frameAncestor}`
@@ -306,6 +316,9 @@ export function wrapArtifactHtml(input: WrapArtifactInput): string {
   const tail =
     (needsMermaid ? mermaidBlock(mermaidForce, base) : "") +
     (input.hasCapabilities ? runtimeBlock(input.artifactId, base, input.runtimeToken, input.runtimeOrigin) : "") +
+    (input.attributes
+      ? attributesBlock({ base, artifactId: input.artifactId, version: input.attributes.version, frame: input.attributes.frame })
+      : "") +
     (input.embed
       ? embedResizeBlock(
           input.artifactId,
