@@ -40,6 +40,9 @@ import { defaultViewerPreferences, framePreferenceNames } from "../viewer-prefer
 import { editionSlug } from "../wire-names";
 import { callAnthropic } from "../enhance/anthropic";
 import { runTier, AiAllowanceSpentError, AiTierError } from "../ai/run";
+import { ArtifactInvitationError, createArtifactInvitation, invitationProofFields, renewArtifactInvitation, verifyArtifactInvitation } from "../artifacts/invitations";
+import { artifactInvitationPage } from "../artifacts/invitation-page";
+import { invitationCatalogs, invitationLanguage } from "../artifacts/invitation-i18n";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -285,7 +288,8 @@ export async function handleDeleteArtifact(
 }
 
 // POST /api/artifacts/:id/share — public artifacts return their page URL;
-// private ones get a one-hour signed magic link (mirrors document sharing).
+// private ones get a one-hour signed magic link. Supplying recipient_email
+// explicitly sends an invitation with a fixed seven-day renewal window.
 export async function handleShareArtifact(
   request: Request,
   env: Env,
@@ -297,6 +301,29 @@ export async function handleShareArtifact(
   const row = await getArtifactById(env, id);
   if (!row || !await canReadResource(env, userId, row)) {
     return json({ ok: false, error: "artifact not found" }, 404);
+  }
+
+  if (request.body !== null) {
+    let body: Record<string, unknown>;
+    try {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid body');
+      body = parsed as Record<string, unknown>;
+    } catch { return json({ ok: false, error: 'invalid JSON body' }, 400); }
+    if (Object.hasOwn(body, 'recipient_email')) {
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== new URL(request.url).origin) return json({ ok: false, error: 'forbidden' }, 403);
+      const language = invitationLanguage(request, env);
+      try {
+        const data = await createArtifactInvitation(env, row, userId, body.recipient_email, language);
+        const response = json({ ok: true, data });
+        response.headers.set('Cache-Control', 'private, no-store');
+        return response;
+      } catch (error) {
+        if (error instanceof ArtifactInvitationError) return json({ ok: false, error: invitationCatalogs[language][error.code] }, error.status);
+        throw error;
+      }
+    }
   }
 
   if (row.team_id && row.sharing !== "shared") return json({ ok: false, error: "Publish to team before sharing this private artifact link." }, 409);
@@ -313,6 +340,27 @@ export async function handleShareArtifact(
       expires_at: Math.floor(expiresAt / 1000),
     },
   });
+}
+
+// POST /a/:id/share/resend — the expired link is proof only for mailing its
+// original recipient. Never accept a replacement address or return the new URL.
+export async function handleResendArtifactInvitation(request: Request, env: Env, id: string): Promise<Response> {
+  const origin = request.headers.get('Origin');
+  if ((origin && origin !== new URL(request.url).origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
+    return json({ ok: false, error: 'forbidden' }, 403);
+  }
+  if (!request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) {
+    return json({ ok: false, error: 'invalid form' }, 400);
+  }
+  const raw = new TextDecoder().decode(await request.arrayBuffer());
+  if (raw.length > 2048) return json({ ok: false, error: 'invalid form' }, 400);
+  const values = new URLSearchParams(raw);
+  if ([...values.keys()].some(k => !invitationProofFields.includes(k as typeof invitationProofFields[number]) || values.getAll(k).length !== 1)) {
+    return json({ ok: false, error: 'invalid form' }, 400);
+  }
+  const verified = await verifyArtifactInvitation(env, id, values);
+  if (!verified) return json({ ok: false, error: 'invitation not found' }, 404);
+  return artifactInvitationPage(request, env, id, verified, await renewArtifactInvitation(env, verified));
 }
 
 // POST /api/artifacts/telemetry — low-cardinality inline-widget health events.
@@ -382,6 +430,12 @@ async function authorizeArtifactViewer(
 
   // Signed magic link — anyone with the link may view (cross-user).
   const url = new URL(request.url);
+  if (url.searchParams.has('invite')) {
+    const invitation = await verifyArtifactInvitation(env, id, url.searchParams);
+    if (invitation && Date.now() < invitation.expiresAt) return { row, isOwner: false };
+    // An invitation signature must never fall through to the legacy-token path.
+    return callerUserId ? json({ ok: false, error: 'artifact not found' }, 404) : unauthorized();
+  }
   const token = url.searchParams.get("token");
   const expires = url.searchParams.get("expires");
   if (token && expires) {
@@ -472,7 +526,16 @@ export async function handleServeArtifact(
     embedVersion = version;
   } else {
     const authed = await authorizeArtifactViewer(request, env, id);
-    if (authed instanceof Response) return authed;
+    if (authed instanceof Response) {
+      if (url.searchParams.has('invite')) {
+        const invitation = await verifyArtifactInvitation(env, id, url.searchParams);
+        if (invitation && Date.now() >= invitation.expiresAt) {
+          return artifactInvitationPage(request, env, id, invitation,
+            Date.now() >= invitation.invitation.renew_until_ms ? 'ended' : 'expired');
+        }
+      }
+      return authed;
+    }
     row = authed.row;
     isOwner = authed.isOwner;
     viewerId = authed.viewerId;
@@ -637,7 +700,7 @@ export async function handleServeArtifact(
       // CONTENT is immutable, but the served page is not: the artifact-level
       // design_system (and the style it names) can change under it, so pinned
       // responses get a bounded max-age instead of a day.
-      "Cache-Control": framed || requestedReader || browserNavigation || hasCapabilities || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : isEmbed
+      "Cache-Control": framed || requestedReader || browserNavigation || hasCapabilities || row.team_id || editionWorkspaceSignInOnly(env) || url.searchParams.has('token') ? "private, no-store" : isEmbed
         ? "private, no-store"
         : isPinned
           ? isPublic
