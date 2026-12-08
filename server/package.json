@@ -52,7 +52,7 @@
     "@resvg/resvg-wasm": "^2.6.2",
     "entities": "8.1.0",
     "jose": "^6.2.13",
-    "marked": "^18.1.1",
+    "marked": "^18.4.0",
     "satori": "^0.63.2"
   },
   "overrides": {
