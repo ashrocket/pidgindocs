@@ -533,4 +533,26 @@ describe("evidenceFromRendered", () => {
     );
     expect(evidence.notes).toContain("The address redirected to other.example.org.");
   });
+
+  describe("the redirect note", () => {
+    const REDIRECT = /^The address redirected to /;
+    const redirected = (url: string, finalUrl: string): boolean =>
+      evidenceFromRendered(url, renderedPage({ finalUrl })).notes.some((n) => REDIRECT.test(n));
+
+    it("is left out when only the trailing slash, the hash or the host's letter case differs", () => {
+      expect(redirected("https://example.com", "https://example.com/")).toBe(false);
+      expect(redirected("https://example.com/a", "https://example.com/a#top")).toBe(false);
+      expect(redirected("https://example.com/a", "https://EXAMPLE.com/a")).toBe(false);
+    });
+
+    it("is present when the host, the path or the query differs", () => {
+      expect(redirected("https://example.com/", "https://www.example.com/")).toBe(true);
+      expect(redirected("https://example.com/a", "https://example.com/b")).toBe(true);
+      expect(redirected("https://example.com/a?x=1", "https://example.com/a?x=2")).toBe(true);
+    });
+
+    it("compares text when an address does not parse", () => {
+      expect(redirected("not a url", "not a url")).toBe(false);
+    });
+  });
 });

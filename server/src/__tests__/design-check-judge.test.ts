@@ -246,9 +246,14 @@ describe("parseJudgeAnswer", () => {
     expect(parseJudgeAnswer("no braces at all", input)).toBeNull();
   });
 
-  it("returns null when the summary is missing or blank", () => {
-    expect(parseJudgeAnswer(answer({ findings: [] }), input)).toBeNull();
-    expect(parseJudgeAnswer(answer({ summary: "   ", findings: [] }), input)).toBeNull();
+  it("returns null when the summary is missing or blank and there is no findings array", () => {
+    expect(parseJudgeAnswer(answer({ note: "x" }), input)).toBeNull();
+    expect(parseJudgeAnswer(answer({ summary: "   " }), input)).toBeNull();
+  });
+
+  it("returns an empty summary when the findings array is present", () => {
+    expect(parseJudgeAnswer(answer({ findings: [] }), input)).toEqual({ summary: "", findings: [] });
+    expect(parseJudgeAnswer(answer({ summary: "   ", findings: [] }), input)).toEqual({ summary: "", findings: [] });
   });
 
   it("drops a finding whose value is not in the evidence", () => {
@@ -284,6 +289,20 @@ describe("parseJudgeAnswer", () => {
     const finding = parseJudgeAnswer(text, input)?.findings[0];
     expect(finding?.path).toBe("token color.action.primary");
     expect(finding && "count" in finding).toBe(false);
+  });
+});
+
+describe("parseJudgeAnswer with an empty summary", () => {
+  const input = makeInput();
+
+  it("prefers a later object that has a summary over an earlier one that has none", () => {
+    const text = `Echo: ${answer({ summary: "", findings: [] })} Answer: ${answer({ summary: "Real review.", findings: [] })}`;
+    expect(parseJudgeAnswer(text, input)).toEqual({ summary: "Real review.", findings: [] });
+  });
+
+  it("takes the first object with a findings array when no object has a summary", () => {
+    const text = `${answer({ note: "x" })} ${answer({ summary: "", findings: [] })}`;
+    expect(parseJudgeAnswer(text, input)).toEqual({ summary: "", findings: [] });
   });
 });
 
@@ -466,6 +485,39 @@ describe("judge", () => {
     expect(result).toEqual({
       status: { ran: false, model: resolveTier("workers-fast").model, reason: "The AI model's answer could not be read." },
       findings: [],
+    });
+  });
+
+  describe("an answer with an empty summary", () => {
+    const env = { AI: { run } } as unknown as Env;
+    const model = resolveTier("workers-fast").model;
+    const input = makeInput({ tokens: [token("color.action.primary", { raw: "#0055FF" })], uses: [use("#ff0000", 3)] });
+
+    it("counts the review as run when the model found nothing", async () => {
+      run.mockResolvedValue({ response: "```json\n{\"summary\": \"\", \"findings\": []}\n```" });
+      const result = await judge(env, makeInput());
+      expect(result.status).toEqual({ ran: true, model });
+      expect(result.summary).toBeUndefined();
+      expect(result.findings).toEqual([]);
+    });
+
+    it("keeps a valid finding", async () => {
+      run.mockResolvedValue({
+        response: answer({ summary: "", findings: [{ rule: "Blue is for actions", severity: "warning", value: "#ff0000", message: "Red is used for a button" }] }),
+      });
+      const result = await judge(env, input);
+      expect(result.status).toEqual({ ran: true, model });
+      expect(result.summary).toBeUndefined();
+      expect(result.findings).toHaveLength(1);
+    });
+
+    it.each(["{}", '{"summary": ""}', '{"summary": "", "findings": "x"}'])("still cannot read %s", async (text) => {
+      run.mockResolvedValue({ response: text });
+      const result = await judge(env, makeInput());
+      expect(result).toEqual({
+        status: { ran: false, model, reason: "The AI model's answer could not be read." },
+        findings: [],
+      });
     });
   });
 
