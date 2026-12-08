@@ -338,6 +338,17 @@ export function usesFromRendered(raw: RawStyle[]): StyleUse[] {
   return mergeUses(lists);
 }
 
+/** True when two addresses have the same origin, path and query. The hash is ignored; an address that does not parse is compared as text. */
+function sameAddress(a: string, b: string): boolean {
+  try {
+    const first = new URL(a);
+    const second = new URL(b);
+    return first.origin === second.origin && first.pathname === second.pathname && first.search === second.search;
+  } catch {
+    return a === b;
+  }
+}
+
 /** The evidence the design check reads for a rendered page, with notes the report can show. */
 export function evidenceFromRendered(url: string, page: RenderedPage): SubjectEvidence {
   const notes = [`Rendered in a browser at 1440 by 900: ${page.elements} visible elements.`];
@@ -347,7 +358,7 @@ export function evidenceFromRendered(url: string, page: RenderedPage): SubjectEv
   if (page.blockedRequests > 0) {
     notes.push(`${page.blockedRequests} requests to addresses that are not public https were blocked.`);
   }
-  if (page.finalUrl !== url) {
+  if (!sameAddress(page.finalUrl, url)) {
     notes.push(`The address redirected to ${new URL(page.finalUrl).host}.`);
   }
   return { kind: "page-rendered", url, title: page.title || undefined, uses: usesFromRendered(page.raw), notes };

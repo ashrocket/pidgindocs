@@ -173,14 +173,17 @@ function parseObject(objectText: string): Record<string, unknown> | null {
 
 /**
  * The first balanced object that parses and has a string summary. Prose such as {note} before
- * the answer is skipped; at most MAX_OBJECT_CANDIDATES balanced objects are tried.
+ * the answer is skipped; at most MAX_OBJECT_CANDIDATES balanced objects are tried. When none has a
+ * summary, the first object with an empty summary and a findings array is the answer: a model
+ * that finds nothing to add may write an empty summary.
  */
 function objectFromText(text: string): Record<string, unknown> | null {
   let from = 0;
   let candidates = 0;
+  let emptySummary: Record<string, unknown> | null = null;
   while (candidates < MAX_OBJECT_CANDIDATES) {
     const start = text.indexOf("{", from);
-    if (start < 0) return null;
+    if (start < 0) return emptySummary;
     const end = closingBrace(text, start);
     if (end < 0) {
       from = start + 1;
@@ -189,9 +192,10 @@ function objectFromText(text: string): Record<string, unknown> | null {
     candidates++;
     const parsed = parseObject(text.slice(start, end + 1));
     if (parsed && fieldOf(parsed.summary, 500) !== "") return parsed;
+    if (parsed && emptySummary === null && Array.isArray(parsed.findings)) emptySummary = parsed;
     from = end + 1;
   }
-  return null;
+  return emptySummary;
 }
 
 function fieldOf(value: unknown, max: number): string {
@@ -242,14 +246,14 @@ function findingOf(item: unknown, index: Evidence): Finding | null {
 }
 
 /**
- * Reads the judge's JSON answer, the first complete object in it. Returns null when no usable
- * summary is present. Findings that name a value outside the evidence are dropped.
+ * Reads the judge's JSON answer, the first complete object in it. Returns null when the answer has
+ * neither a summary nor a findings array. The summary is empty when the model had nothing to add. Findings that name a value outside the evidence are dropped.
  */
 export function parseJudgeAnswer(text: string, input: JudgeInput): { summary: string; findings: Finding[] } | null {
   const parsed = objectFromText(text);
   if (!parsed) return null;
   const summary = fieldOf(parsed.summary, 500);
-  if (!summary) return null;
+  if (!summary && !Array.isArray(parsed.findings)) return null;
   const index = evidenceIndex(input);
   const items: unknown[] = Array.isArray(parsed.findings) ? parsed.findings.slice(0, 8) : [];
   const findings = items
@@ -296,5 +300,5 @@ export async function judge(
   if (!reading) {
     return { status: { ran: false, model: answer.model, reason: "The AI model's answer could not be read." }, findings: [] };
   }
-  return { status: { ran: true, model: answer.model }, summary: reading.summary, findings: reading.findings };
+  return { status: { ran: true, model: answer.model }, summary: reading.summary || undefined, findings: reading.findings };
 }
