@@ -48,7 +48,9 @@
     "wrangler": "^4.156.0"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "2.0.1",
     "@resvg/resvg-wasm": "^2.6.2",
+    "entities": "8.1.0",
     "jose": "^6.2.13",
     "marked": "^18.1.1",
     "satori": "^0.63.2"

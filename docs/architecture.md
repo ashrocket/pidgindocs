@@ -72,6 +72,7 @@ Slates, favorites and reply events are planned for the core. They are not in thi
 ## Related files
 
 - [artifact-attributes.md](artifact-attributes.md) is the design for attribute-driven artifacts, the shell bridge and viewer preferences.
+- [design-check.md](design-check.md) describes the design check: a page, pull request or repository tested against a design system.
 - [README.md](../README.md) gives the overview and the development commands.
 - [INSTALL.md](../INSTALL.md) explains how to self-host.
 - [SECURITY.md](../SECURITY.md) explains how to report a vulnerability.

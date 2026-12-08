@@ -121,6 +121,19 @@ export interface Env {
   HELP_EMBED_MODEL?: string;
   // "false" turns off every AI call for help (lexical article matches only).
   HELP_ASK_ENABLED?: string;
+  // Design check (server/src/core/design-check/). Browser Rendering binding; absent = the check
+  // reads the page's HTML and CSS without rendering it.
+  BROWSER?: Fetcher;
+  // Design system URL the design check page offers first.
+  DESIGN_CHECK_DEFAULT_SYSTEM_URL?: string;
+  // GitHub token for private repositories and pull requests, and the repositories it may read
+  // ("owner/repo" or "owner/*", comma-separated). The token is never sent for another repository.
+  DESIGN_CHECK_GITHUB_TOKEN?: string;
+  DESIGN_CHECK_GITHUB_REPOS?: string;
+  // Host suffixes the design check must not fetch, comma-separated.
+  DESIGN_CHECK_BLOCKED_HOSTS?: string;
+  // "false" turns the design check off.
+  DESIGN_CHECK_ENABLED?: string;
 }
 
 export type EnhanceLevel = "polish" | "enrich" | "research";
@@ -228,7 +241,7 @@ export interface ReplyPayload {
 
 export type ApiResponse<T = unknown> =
   | { ok: true; data: T }
-  | { ok: false; error: string; access_controls_url?: string };
+  | { ok: false; error: string; code?: string; access_controls_url?: string };
 
 export interface User {
   id: string;
