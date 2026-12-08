@@ -9,6 +9,9 @@ import { setResourceSharing } from "../workspace";
 import type { Env, MessageBlockInput } from "../types";
 import { type Sharing, canReadResource, messageReadSql, applyTeamMessageState, loadTeamMessageForState, setTeamMessageState } from "../workspace-access";
 import { resolveApiKeyUser } from "../middleware";
+import { reportText } from "../design-check/report";
+import { runDesignCheck } from "../design-check/run";
+import { DesignCheckError } from "../design-check/types";
 import {
   DocumentConflictError,
   DocumentVersionError,
@@ -778,6 +781,15 @@ const TOOLS: McpTool[] = [
     },
   },
   {
+    name: "pidgin_design_check",
+    description:
+      "Check a web page, a GitHub pull request or a GitHub repository against a design system. The check runs inside this deployment: first a token-membership check (ADSF: every colour and font must be a design system token), then a Workers AI review of the design system's written rules. Returns a verdict (pass, warn or fail), a score from 0 to 100, and findings with the nearest token for each off-system value. A page is rendered in a headless browser when the deployment has one; otherwise its HTML and CSS are read.",
+    inputSchema: { type: "object", properties: {
+      subject: { type: "string", description: "What to check: an https page address, a GitHub pull request address (https://github.com/owner/repo/pull/123) or a GitHub repository address. Private repositories need the deployment's GitHub token." },
+      design_system: { type: "string", description: "The design system: an https address (a design system site, a CSS file, an ADSF or DTCG token JSON file, or a GitHub repository), or the name of a stored design system from pidgin_list_design_systems. Leave it out to use the deployment's default." },
+    }, required: ["subject"], additionalProperties: false },
+  },
+  {
     name: "pidgin_put_design_system",
     description:
       "Create or update a design system. tokens is a W3C DTCG document; required paths: color.background, color.text, font.body, font.heading. Optional css partial may style article elements via the --ds-* variables.",
@@ -967,6 +979,16 @@ function replySender(repliedVia: string | null): string {
       return "Reply posted with an API key (may be an agent)";
     default:
       return "Reply received (sender not recorded)";
+  }
+}
+
+/** The host of the request that reached this deployment, so a design check never fetches it. */
+function ownHostList(requestUrl: string | undefined): string[] {
+  if (!requestUrl) return [];
+  try {
+    return [new URL(requestUrl).hostname];
+  } catch {
+    return [];
   }
 }
 
@@ -2158,6 +2180,21 @@ async function callTool(
           css: system.css,
         },
       });
+    }
+
+    case "pidgin_design_check": {
+      const subject = requireString(args, "subject", null);
+      if (subject instanceof Response) {
+        return toolResult("Invalid subject.", { error: '"subject" must be a non-empty string' }, true);
+      }
+      const designSystem = optionalString(args, "design_system") ?? "";
+      try {
+        const report = await runDesignCheck(env, userId, { designSystem, subject }, { extraBlockedHosts: ownHostList(requestUrl) }, ctx);
+        return toolResult(reportText(report), { report });
+      } catch (error) {
+        if (error instanceof DesignCheckError) return toolResult(error.message, { error: error.code }, true);
+        throw error;
+      }
     }
 
     case "pidgin_put_design_system": {

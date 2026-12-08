@@ -59,6 +59,9 @@ import { theme } from "./web/theme";
 import { inboxPage, registryPage, setupPage, statsPage, tocPage } from "./web/index";
 import { handleListHandoffs, handleSetHandoffArchive, handleSetHandoffRead } from "./routes/handoffs";
 import { handleFavorites } from "./routes/favorites";
+import { handleDesignCheck } from "./routes/design-check";
+import { designCheckConfig } from "./design-check/run";
+import { designCheckPage } from "./web/design-check";
 import { handleViewerPreferences } from "./routes/viewer-preferences";
 import { handleNotes } from "./routes/notes";
 import { loadMessageBlocks } from "./messages/store";
@@ -169,6 +172,7 @@ export const coreRouter = {
       if (path === "/api/workspace/overview" && method === "GET") return await handleWorkspaceOverview(request, env);
       { const routed = await editionRoutes().teamsApi?.(routeContext); if (routed) return routed; }
       if (path === "/api/viewer/preferences") return await handleViewerPreferences(request, env);
+      if (path === "/api/design-check") return await handleDesignCheck(request, env, ctx);
       if (path === "/api/favorites" || path.startsWith("/api/favorites/")) return await handleFavorites(request, env);
       if (path === "/api/notes" || path.startsWith("/api/notes/")) return await handleNotes(request, env);
       if (path === "/api/events" && method === "GET") return await handleListEvents(request, env);
@@ -983,6 +987,14 @@ export const coreRouter = {
           "SELECT * FROM instances WHERE user_id = ? ORDER BY last_heartbeat DESC"
         ).bind(userId).all();
         return withNavShell(registryPage(instances.results, base), shellFor(userId));
+      }
+
+      if (path === "/design-check" && method === "GET") {
+        const userId = await resolveCallerUserId(request, env);
+        if (!userId) return await editionLoginPage(env);
+        const config = designCheckConfig(env);
+        if (!config.enabled) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+        return withNavShell(designCheckPage({ base, defaultDesignSystem: config.defaultDesignSystem, browser: config.browser }), shellFor(userId));
       }
 
       if (path === "/stats" && method === "GET") {
