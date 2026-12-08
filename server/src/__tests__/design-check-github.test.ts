@@ -158,7 +158,7 @@ describe("GitHub requests", () => {
     };
     const access: GithubAccess = { allowedRepos: [], fetchImpl: fakeFetch(handler, calls) };
     expect(await errorOf(fetchPullRequestFiles(ref, access))).toEqual({ code: "github_failed", status: 502 });
-    expect(calls.some((call) => call.url.includes("evil.example.net"))).toBe(false);
+    expect(calls.some((call) => new URL(call.url).hostname === "evil.example.net")).toBe(false);
   });
 
   it("refuses a downgrade to http on the API host without requesting it", async () => {

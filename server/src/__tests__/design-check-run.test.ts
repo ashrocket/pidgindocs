@@ -482,7 +482,7 @@ describe("linked pages, budgets and deadline", () => {
   it("refuses a design system while the subject is still pending, with one error", async () => {
     const mixed = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("good.example.com")) return new Promise<Response>(() => {});
+      if (new URL(url).hostname === "good.example.com") return new Promise<Response>(() => {});
       return new Response("missing", { status: 404 });
     }) as unknown as typeof fetch;
     const error = await runDesignCheck(
@@ -585,7 +585,7 @@ describe("budget, abort and failure order", () => {
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       calls.push(url);
-      if (url.includes("good.example.com")) {
+      if (new URL(url).hostname === "good.example.com") {
         seen.push(init?.signal as AbortSignal);
         return new Promise<Response>(() => {});
       }
