@@ -50,6 +50,7 @@ h3{font-size:1rem;margin:1.25rem 0 .4rem}
 .dc-compared dt{font-weight:600}
 .dc-compared dd{margin:0}
 #dc-table-wrap{overflow-x:auto}
+#dc-table-wrap.dc-more{box-shadow:inset -16px 0 12px -12px color-mix(in srgb,var(--c-ink) 40%,transparent)}
 table{width:100%;border-collapse:collapse;font-size:.875rem;min-width:520px}
 th,td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--c-border-light)}
 th{background:var(--c-ink);color:var(--c-paper);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}
@@ -99,6 +100,11 @@ const DESIGN_CHECK_JS = String.raw`
     return exact("span", text);
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  // On a narrow screen the findings table scrolls sideways. The class draws an edge shadow while columns are out of sight.
+  var tableWrap = document.getElementById("dc-table-wrap");
+  function markMore() { tableWrap.classList.toggle("dc-more", tableWrap.scrollWidth - tableWrap.clientWidth - tableWrap.scrollLeft > 1); }
+  tableWrap.addEventListener("scroll", markMore, { passive: true });
+  window.addEventListener("resize", markMore);
   // A refusal the page knows is a stored label and is translated; any other text is shown as it came.
   var known = document.getElementById("dc-known").dataset;
   var KNOWN_ERRORS = JSON.parse(known.errors);
@@ -190,6 +196,7 @@ const DESIGN_CHECK_JS = String.raw`
     document.getElementById("dc-notes").hidden = notes.length === 0;
 
     result.hidden = false;
+    markMore();
     heading.focus();
   }
 

@@ -176,7 +176,7 @@ const SHELL_JS = String.raw`
     { label: "Inbox", url: "${routePath("/inbox")}", kw: "personal messages", personal: true },
     { label: "Docs", url: "${routePath("/toc")}", kw: "documents my documents", personal: true },
     { label: "Artifacts", url: "${routePath("/artifacts")}", kw: "pages widgets my artifacts" },
-    { label: "Design check", url: "${routePath("/design-check")}", kw: "design system compliance tokens colours fonts check" },
+    { label: "Design check", url: "${routePath("/design-check")}", kw: "design system compliance tokens colours fonts check", tenant: true },
     { label: "Audio", url: "${routePath("/audio")}", kw: "commute listen back podcast narration" },
     { label: "Settings", url: "${routePath("/settings")}", kw: "account teams profile" }
   ].concat(CFG.commands || []).filter(function (g) { return !(CFG.publicSite && (g.personal || g.tenant)) && !(g.admin && !CFG.canManagePeople); });
