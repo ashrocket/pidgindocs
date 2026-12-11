@@ -56,6 +56,7 @@ import {
   canReadWorkspace,
   canWriteWorkspace,
   createComment,
+  setCommentStatus,
   createProject,
   createTeam,
   getProjectById,
@@ -200,7 +201,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_comments",
     description:
-      "List shared comments for a team, optionally narrowed to a specific resource.",
+      "List shared comments for a team, optionally narrowed to a specific resource. A comment with a parent_id is a reply. A top-level comment carries status (open or resolved) and, when it is about a passage, anchor_quote with anchor_prefix and anchor_suffix.",
     inputSchema: {
       type: "object",
       properties: {
@@ -215,7 +216,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_create_comment",
     description:
-      "Create a shared comment on a message, artifact, document, or decision memo inside a team.",
+      "Create a shared comment on a message, artifact, document, or decision memo inside a team. To reply, pass parent_id: the id of a top-level comment (replies are one level deep). To comment on a passage of an artifact, pass anchor.quote: the exact text as it appears in the page, with up to 32 characters before it (anchor.prefix) and after it (anchor.suffix) when the text appears more than once.",
     inputSchema: {
       type: "object",
       properties: {
@@ -223,10 +224,35 @@ const TOOLS: McpTool[] = [
         project_id: { type: "string" },
         resource_type: { type: "string", enum: ["message", "artifact", "document", "decision_memo"] },
         resource_id: { type: "string", minLength: 1 },
-        parent_id: { type: "string" },
+        parent_id: { type: "string", description: "A top-level comment to reply to." },
         body: { type: "string", minLength: 1 },
+        anchor: {
+          type: "object",
+          description: "The passage a top-level comment is about. Leave it out for the whole page.",
+          properties: {
+            quote: { type: "string", minLength: 1, maxLength: 1000 },
+            prefix: { type: "string", maxLength: 64 },
+            suffix: { type: "string", maxLength: 64 },
+          },
+          required: ["quote"],
+          additionalProperties: false,
+        },
       },
       required: ["team_id", "resource_type", "resource_id", "body"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "pidgin_resolve_comment",
+    description:
+      "Resolve a comment thread when its point is addressed, or reopen it. Pass the id of the top-level comment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        comment_id: { type: "string", minLength: 1 },
+        status: { type: "string", enum: ["resolved", "open"] },
+      },
+      required: ["comment_id", "status"],
       additionalProperties: false,
     },
   },
@@ -941,6 +967,15 @@ function requireString(
   return value.trim();
 }
 
+/** A comment anchor from tool arguments, or null when there is none. */
+function anchorArgument(value: unknown): { quote: string; prefix: string | null; suffix: string | null } | null {
+  if (!value || typeof value !== "object") return null;
+  const anchor = value as Record<string, unknown>;
+  if (typeof anchor.quote !== "string") return null;
+  const text = (field: unknown) => (typeof field === "string" ? field : null);
+  return { quote: anchor.quote, prefix: text(anchor.prefix), suffix: text(anchor.suffix) };
+}
+
 function optionalString(params: Record<string, unknown>, key: string): string | undefined {
   const value = params[key];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -1180,6 +1215,7 @@ async function callTool(
           resourceId,
           body,
           parentId: optionalString(args, "parent_id") || null,
+          anchor: anchorArgument(args.anchor),
         });
       } catch (error) {
         if (error instanceof MentionRejected) return toolResult(error.message, { error: error.message }, true);
@@ -1189,6 +1225,20 @@ async function callTool(
         return toolResult("Forbidden.", { error: "forbidden" }, true);
       }
       return toolResult(`Created comment ${comment.id}.`, { comment });
+    }
+
+    case "pidgin_resolve_comment": {
+      const commentId = requireString(args, "comment_id", null);
+      if (commentId instanceof Response) {
+        return toolResult("Invalid comment id.", { error: '"comment_id" must be a non-empty string' }, true);
+      }
+      const status = args.status;
+      if (status !== "resolved" && status !== "open") {
+        return toolResult("Invalid status.", { error: '"status" must be "resolved" or "open"' }, true);
+      }
+      const comment = await setCommentStatus(env, { userId, commentId, status });
+      if (!comment) return toolResult("Comment not found.", { error: "not found" }, true);
+      return toolResult(`${status === "resolved" ? "Resolved" : "Reopened"} comment ${comment.id}.`, { comment });
     }
 
     case "pidgin_list_decision_memos": {

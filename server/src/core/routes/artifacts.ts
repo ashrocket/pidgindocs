@@ -1,7 +1,7 @@
 import { contentPolicy } from "../content-policy";
 import { issueArtifactRuntimeToken, resolveArtifactRuntimeUser } from "../artifacts/runtime-auth";
 import { artifactEditSql, assertWorkspacePublishScope, canReadResource, messageReadSql, parseSharing, WorkspaceAccessError, type Sharing } from "../workspace-access";
-import { setResourceSharing, SharingError } from "../workspace";
+import { canWriteWorkspace, getWorkspaceMembership, setResourceSharing, SharingError } from "../workspace";
 import type { Env } from "../types";
 import { editionAccountLimits, editionReaderLabels, editionWireFormat, UsageRefused, releaseEditionUsage, reserveEditionUsage, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { json } from "../utils";
@@ -36,6 +36,8 @@ import { addDocumentNavigation, documentBar, documentBarStyle, isAppSessionReque
 import { contentUsesAttributes, frameNonce } from "../artifacts/attributes";
 import { attributesRuntimeScript } from "../artifacts/attributes-runtime";
 import { artifactFrameCsp, artifactFramePage } from "../artifacts/frame";
+import { commentsBridgeBlock, commentsNonce } from "../artifacts/comments-bridge";
+import { artifactCommentsPage } from "../artifacts/comments-page";
 import { defaultViewerPreferences, framePreferenceNames } from "../viewer-preferences";
 import { editionSlug } from "../wire-names";
 import { callAnthropic } from "../enhance/anthropic";
@@ -399,6 +401,91 @@ async function authorizeArtifactViewer(
   return json({ ok: false, error: "artifact not found" }, 404);
 }
 
+// The comments page's interface labels, in English. Each is a stored catalog key.
+const COMMENT_PAGE_LABELS: Record<string, string> = {
+  comments: "Comments",
+  comment: "Comment",
+  reply: "Reply",
+  cancel: "Cancel",
+  resolve: "Resolve",
+  reopen: "Reopen",
+  resolved: "Resolved",
+  placeholder: "Add a comment… Use @work-email to mention.",
+  replyPlaceholder: "Reply… Use @work-email to mention.",
+  hint: "Press Comment and click anywhere on the page to pin a comment there, or select text to comment on a passage.",
+  placeHint: "Click anywhere on the page to pin a comment. Press Escape to cancel.",
+  wholePage: "Comment on the whole page…",
+  pinned: "Pinned to a spot on the page",
+  close: "Close",
+  openPin: "Open this comment",
+  clearQuote: "Remove the quoted passage",
+  showPassage: "Show this passage in the page",
+  passageMissing: "This passage is no longer in the page.",
+  empty: "No comments yet.",
+  noTeam: "Comments are available on team artifacts. Publish this artifact to a team to discuss it.",
+  readOnly: "You have read-only access to this team.",
+  teamMember: "Team member",
+  loadFailed: "Unable to load comments.",
+  saveFailed: "Unable to save the comment.",
+};
+
+function commentLabel(english: string, language: Parameters<ReaderLabelsFn>[1]): string {
+  const translate = editionReaderLabels();
+  return translate ? translate(english, language, {}) : english;
+}
+type ReaderLabelsFn = NonNullable<ReturnType<typeof editionReaderLabels>>;
+
+// GET /a/:id/comments[?v=N] — the artifact beside its comment panel. Signed-in readers only.
+export async function handleArtifactCommentsPage(request: Request, env: Env, id: string): Promise<Response> {
+  const url = new URL(request.url);
+  const authed = await authorizeArtifactViewer(request, env, id);
+  if (authed instanceof Response) return authed;
+  const { row, viewerId } = authed;
+  const pagePath = `/a/${encodeURIComponent(id)}`;
+  // A share-link or public reader has no team to comment in; the page itself is what they can see.
+  if (!viewerId) return Response.redirect(url.origin + appPath(env, pagePath) + url.search, 302);
+  const requested = parseInt(url.searchParams.get("v") || "", 10);
+  const version = Number.isInteger(requested) && requested >= 1 ? requested
+    : row.team_id || authed.isOwner ? row.current_version : row.shared_version ?? row.current_version;
+  const role = row.team_id ? (await getWorkspaceMembership(env, row.team_id, viewerId))?.role ?? null : null;
+  const language = pageLanguage(request, env);
+  const translate = editionReaderLabels();
+  const labels = Object.fromEntries(Object.entries(COMMENT_PAGE_LABELS).map(([name, english]) =>
+    [name, translate ? translate(english, language, {}) : english]));
+  labels.resolvedBy = translate ? translate("Resolved by {{value0}}", language, { value0: "{name}" }) : "Resolved by {name}";
+  const bridgeNonce = crypto.randomUUID();
+  const scriptNonce = crypto.randomUUID();
+  const frameQuery = new URLSearchParams({ v: String(version), comments: bridgeNonce });
+  const page = artifactCommentsPage({
+    title: row.title, favicon: row.favicon, language, scriptNonce, bridgeNonce,
+    frameSrc: url.origin + appPath(env, pagePath) + "?" + frameQuery.toString(),
+    apiUrl: appPath(env, "/api/comments"),
+    artifactId: id, teamId: row.team_id, canPost: canWriteWorkspace(role),
+    barHtml: documentBar({ base: basePath(env), docId: id, pagePath, returnPath: "/artifacts", returnLabel: "Artifacts",
+      language, signedIn: true, canShare: false, version }, translate),
+    barStyle: documentBarStyle(), labels,
+  });
+  return new Response(page, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": artifactFrameCsp(scriptNonce, url.origin, basePath(env)),
+      "Cache-Control": "private, no-store",
+      Vary: "Accept-Language",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+/** Append markup at the end of the body, or at the end of a fragment that has none. */
+async function appendToBody(html: string, markup: string): Promise<string> {
+  let done = false;
+  const rendered = await new HTMLRewriter()
+    .on("body", { element(element) { if (!done) { done = true; element.append(markup, { html: true }); } } })
+    .transform(new Response(html)).text();
+  return done ? rendered : rendered + markup;
+}
+
 // GET /a/:id[?v=N] — serve the wrapped page under the strict artifact CSP.
 export async function handleServeArtifact(
   request: Request,
@@ -509,9 +596,11 @@ export async function handleServeArtifact(
 
   // An artifact that carries a platform attribute is shown inside the frame page, so its preferences
   // and controls live outside the sandbox (docs/artifact-attributes.md).
-  const usesAttributes = !isEmbed && !requestedReader && contentUsesAttributes(content);
+  // On its comments page the artifact is framed by that page and carries the comments bridge instead.
+  const commentsFrame = !isEmbed && !requestedReader ? commentsNonce(url.searchParams.get("comments")) : null;
+  const usesAttributes = !isEmbed && !requestedReader && !commentsFrame && contentUsesAttributes(content);
   const framedNonce = usesAttributes ? frameNonce(url.searchParams.get("frame")) : null;
-  const framed = framedNonce !== null;
+  const framed = framedNonce !== null || commentsFrame !== null;
 
   const language = pageLanguage(request, env);
   const labels = editionReaderLabels();
@@ -528,7 +617,7 @@ export async function handleServeArtifact(
     const page = artifactFramePage({
       base: basePath(env), origin: url.origin, artifactId: id, version, title: row.title, favicon: row.favicon,
       language, scriptNonce, bridgeNonce: crypto.randomUUID(), query,
-      barHtml: documentBar(barInput, labels), barStyle: documentBarStyle(),
+      barHtml: documentBar({ ...barInput, comments: Boolean(row.team_id && viewerId) }, labels), barStyle: documentBarStyle(),
       preferences: { defaults: defaultViewerPreferences(), frameNames: framePreferenceNames() },
       storagePrefix: editionSlug(),
     });
@@ -582,7 +671,7 @@ export async function handleServeArtifact(
           }
         : undefined,
     attributes: usesAttributes
-      ? { version, frame: framed ? { nonce: framedNonce, parentOrigin: url.origin } : undefined }
+      ? { version, frame: framedNonce ? { nonce: framedNonce, parentOrigin: url.origin } : undefined }
       : undefined,
   });
 
@@ -603,8 +692,14 @@ export async function handleServeArtifact(
       returnUrl: viewerId ? appPath(env, "/artifacts") : null, returnLabel: "Artifacts", createdAt: row.created_at }, labels);
     wrapped = reader.html;
     contentSecurity = reader.csp;
+  } else if (commentsFrame) {
+    const role = row.team_id && viewerId ? (await getWorkspaceMembership(env, row.team_id, viewerId))?.role ?? null : null;
+    wrapped = await appendToBody(wrapped, commentsBridgeBlock({
+      nonce: commentsFrame, parentOrigin: url.origin, canPost: canWriteWorkspace(role),
+      labels: { comment: commentLabel("Comment", language), open: commentLabel("Open this comment", language) },
+    }));
   } else if (browserNavigation && !framed) {
-    wrapped = await addDocumentNavigation(wrapped, barInput, labels);
+    wrapped = await addDocumentNavigation(wrapped, { ...barInput, comments: Boolean(row.team_id && viewerId) }, labels);
   }
 
   const wrappedBytes = new TextEncoder().encode(wrapped).byteLength;
