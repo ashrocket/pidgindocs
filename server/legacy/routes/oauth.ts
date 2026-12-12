@@ -352,7 +352,7 @@ export async function handleOAuthRegister(
   ) {
     return oauthJson({
       error: "invalid_redirect_uri",
-      error_description: "Each redirect URI must use https, or http on localhost, 127.0.0.1 or [::1], with no fragment or userinfo. At most 10 are allowed.",
+      error_description: "redirect_uris must be 1 to 10 URIs, each at most 2048 characters, using https, or http on localhost, 127.0.0.1 or [::1], with no fragment or userinfo.",
     }, 400);
   }
 
