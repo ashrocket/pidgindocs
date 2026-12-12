@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 // Runs the PidginCore conformance tests against wrangler.conformance.toml,
 // whose entry installs no edition hooks.
 const CONFORMANCE_TESTS = [
-  "apns", "app-shell", "artifact-attributes", "artifact-house-style", "artifact-publication-d1", "artifacts", "audio-assignments", "audio-intake", "auth-utils", "base-path",
+  "apns", "app-shell", "artifact-attributes", "artifact-comments-d1", "artifact-house-style", "artifact-publication-d1", "artifacts", "audio-assignments", "audio-intake", "auth-utils", "base-path",
   "batch", "builtin-styles", "chat-gchat", "chat-ingest", "commute-routes", "core-boundary", "core-utils", "cron",
   "crypto", "design-check-census-static", "design-check-color", "design-check-css-parse", "design-check-design-system", "design-check-enforce", "design-check-error-labels", "design-check-fetch-guard", "design-check-github", "design-check-judge", "design-check-page-render", "design-check-page-static", "design-check-report", "design-check-run", "design-check-values",
   "design-system", "design-systems", "design-systems-http", "diagram-zoom", "discuss", "document-audience-artifacts", "drafts",

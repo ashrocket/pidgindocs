@@ -293,6 +293,34 @@ export interface WorkspaceComment {
   author_user_id: string;
   created_at: string;
   updated_at: string;
+  /** The quoted passage a top-level comment is about; null for the whole page. */
+  anchor_quote?: string | null;
+  anchor_prefix?: string | null;
+  anchor_suffix?: string | null;
+  /** A spot on the page, as JSON (see CommentPoint); null for a passage or the whole page. */
+  anchor_point?: string | null;
+  resolved_by_user_id?: string | null;
+  resolved_at?: string | null;
+}
+
+/**
+ * Where a top-level comment is pinned: a passage, as a W3C TextQuoteSelector (the exact text with a
+ * little context on each side), or a spot on the page.
+ */
+export interface CommentAnchor {
+  quote?: string | null;
+  prefix?: string | null;
+  suffix?: string | null;
+  point?: CommentPoint | null;
+}
+
+/** A spot: the element's child-index path from the body, the spot within it (0 to 1), and the spot on the whole page. */
+export interface CommentPoint {
+  path: string;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
 }
 
 export interface AgentIdentity {

@@ -189,6 +189,8 @@ export interface DocumentBarInput {
   canShare: boolean;
   /** The signed link's own token and expiry, so the reader opens for the same viewer. */
   token?: { token: string; expires: string };
+  /** A signed-in reader of a team artifact gets the way to its comments page. */
+  comments?: boolean;
 }
 
 export function documentBar(input: DocumentBarInput, translate?: ReaderLabels): string {
@@ -203,7 +205,10 @@ export function documentBar(input: DocumentBarInput, translate?: ReaderLabels): 
     ? `<a href="${escHtml(appPath(input.base, input.returnPath || "/workspace"))}"><span aria-hidden="true" translate="no">←</span><span data-wide>${label(input.returnLabel || "Back to workspace")}</span><span data-narrow translate="no">${escHtml(editionProductName())}</span></a>`
     : product;
   const share = input.canShare ? `<a href="${escHtml(`${page}/share?reader_lang=${input.language}`)}">${label("Share")}</a>` : "";
-  return `<nav id="${documentBarId()}" aria-label="${label("Document navigation")}">${lead}<div>${share}<a href="${escHtml(`${page}?${query}`)}">${label("Reader view")}</a></div></nav>`;
+  const commentsQuery = new URLSearchParams();
+  if (input.version !== undefined) commentsQuery.set("v", String(input.version));
+  const comments = input.comments ? `<a href="${escHtml(`${page}/comments${commentsQuery.size ? `?${commentsQuery}` : ""}`)}">${label("Comments")}</a>` : "";
+  return `<nav id="${documentBarId()}" aria-label="${label("Document navigation")}">${lead}<div>${share}${comments}<a href="${escHtml(`${page}?${query}`)}">${label("Reader view")}</a></div></nav>`;
 }
 
 /** The page language: an allowed `reader_lang`, else the first allowed language the browser asks for, else English. */

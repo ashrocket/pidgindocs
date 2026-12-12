@@ -5,7 +5,7 @@ import { recheckEventStreams } from "./events/live";
 import { endAgentAccessStatements, narrowToAgentScopeStatements } from "./member-access";
 import { canReadResource, getWorkspaceResource, assertWorkspacePublishScope, resolveSharingTeam, WorkspaceAccessError, messageReadSql, artifactReadSql, type Sharing } from "./workspace-access";
 import { DOCUMENT_FAMILY_SQL, documentFamilyBinds } from "./documents/family";
-import type { Env, Project, Team, TeamMembership, WorkspaceComment, WorkspaceRole, WorkspaceResourceType } from "./types";
+import type { CommentAnchor, Env, Project, Team, TeamMembership, WorkspaceComment, WorkspaceRole, WorkspaceResourceType } from "./types";
 import { linkSegments } from "./short-links";
 import { editionSlug } from "./wire-names";
 
@@ -247,6 +247,14 @@ export async function setResourceTags(env: Env, input: { teamId: string; userId:
   return true;
 }
 
+// A comment with its author's name and, for a resolved thread, the name of who resolved it.
+const COMMENT_SELECT = `SELECT c.*, COALESCE(e.display_name, u.email) AS author_name,
+       CASE WHEN c.resolved_by_user_id IS NULL THEN NULL ELSE COALESCE(re.display_name, ru.email) END AS resolved_by_name
+     FROM resource_comments c JOIN users u ON u.id = c.author_user_id
+     LEFT JOIN entra_identities e ON e.user_id = u.id
+     LEFT JOIN users ru ON ru.id = c.resolved_by_user_id
+     LEFT JOIN entra_identities re ON re.user_id = ru.id`;
+
 export async function listComments(
   env: Env,
   input: {
@@ -273,9 +281,7 @@ export async function listComments(
     binds.push(input.resourceId);
   }
   const { results } = await env.DB.prepare(
-    `SELECT c.*, COALESCE(e.display_name, u.email) AS author_name
-     FROM resource_comments c JOIN users u ON u.id = c.author_user_id
-     LEFT JOIN entra_identities e ON e.user_id = u.id
+    `${COMMENT_SELECT}
      WHERE ${clauses.join(" AND ")}
      ORDER BY c.created_at ASC, c.id ASC`
   )
@@ -294,6 +300,7 @@ export async function createComment(
     resourceId: string;
     body: string;
     parentId?: string | null;
+    anchor?: CommentAnchor | null;
   }
 ): Promise<WorkspaceComment | null> {
   const membership = await getWorkspaceMembership(env, input.teamId, input.userId);
@@ -305,14 +312,17 @@ export async function createComment(
   const resource = await getWorkspaceResource(env, input.resourceType, input.resourceId);
   if (!resource || resource.team_id !== input.teamId || !await canReadResource(env, input.userId, resource)) return null;
   if (input.projectId && resource.project_id !== input.projectId) return null;
+  // Replies are one level deep: a reply names a top-level comment and carries no anchor of its own.
   if (input.parentId && !await env.DB.prepare(
-    "SELECT id FROM resource_comments WHERE id = ? AND team_id = ? AND resource_type = ? AND resource_id = ?"
+    "SELECT id FROM resource_comments WHERE id = ? AND team_id = ? AND resource_type = ? AND resource_id = ? AND parent_id IS NULL"
   ).bind(input.parentId, input.teamId, input.resourceType, input.resourceId).first()) return null;
+  const anchor = input.parentId ? null : cleanAnchor(input.anchor);
   const recipients = await editionResolveMentions(env, input.teamId, input.userId, input.body);
   const id = crypto.randomUUID().replace(/-/g, "");
   await env.DB.prepare(
-    `INSERT INTO resource_comments (id, team_id, project_id, resource_type, resource_id, parent_id, body, author_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO resource_comments (id, team_id, project_id, resource_type, resource_id, parent_id, body, author_user_id,
+       anchor_quote, anchor_prefix, anchor_suffix, anchor_point)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -322,13 +332,15 @@ export async function createComment(
       input.resourceId,
       input.parentId ?? null,
       input.body.trim(),
-      input.userId
+      input.userId,
+      anchor?.quote ?? null,
+      anchor?.prefix ?? null,
+      anchor?.suffix ?? null,
+      anchor?.point ? JSON.stringify(anchor.point) : null
     )
     .run();
   const comment = (await env.DB.prepare(
-    `SELECT c.*, COALESCE(e.display_name, u.email) AS author_name
-     FROM resource_comments c JOIN users u ON u.id = c.author_user_id
-     LEFT JOIN entra_identities e ON e.user_id = u.id WHERE c.id = ?`
+    `${COMMENT_SELECT} WHERE c.id = ?`
   )
     .bind(id)
     .first<WorkspaceComment>()) as WorkspaceComment;
@@ -336,6 +348,55 @@ export async function createComment(
     resourceType: input.resourceType, resourceId: input.resourceId,
     sourceKind: "comment", sourceId: id, text: input.body });
   return comment;
+}
+
+export const ANCHOR_QUOTE_MAX = 1000;
+export const ANCHOR_CONTEXT_MAX = 64;
+
+/**
+ * Trim an anchor to its limits. A quote wins over a point; a comment with neither, or with a point
+ * that is not well formed, is about the whole page.
+ */
+export function cleanAnchor(anchor: CommentAnchor | null | undefined): CommentAnchor | null {
+  const quote = typeof anchor?.quote === "string" ? anchor.quote.trim().slice(0, ANCHOR_QUOTE_MAX) : "";
+  if (quote) {
+    const context = (value: unknown) => typeof value === "string" && value ? value.slice(0, ANCHOR_CONTEXT_MAX) : null;
+    return { quote, prefix: context(anchor?.prefix), suffix: context(anchor?.suffix) };
+  }
+  const point = anchor?.point;
+  const fraction = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+  if (point && typeof point.path === "string" && /^\d{1,4}(?:\/\d{1,4}){0,63}$|^$/.test(point.path) &&
+      fraction(point.x) && fraction(point.y) && fraction(point.px) && fraction(point.py)) {
+    const round = (value: number) => Math.round(value * 10000) / 10000;
+    return { point: { path: point.path, x: round(point.x), y: round(point.y), px: round(point.px), py: round(point.py) } };
+  }
+  return null;
+}
+
+/**
+ * Resolve or reopen a comment thread. Only a top-level comment carries the status;
+ * anyone who may comment on the resource may change it.
+ */
+export async function setCommentStatus(
+  env: Env,
+  input: { userId: string; commentId: string; status: "open" | "resolved" }
+): Promise<WorkspaceComment | null> {
+  const row = await env.DB.prepare(
+    "SELECT team_id, resource_type, resource_id, parent_id FROM resource_comments WHERE id = ?"
+  ).bind(input.commentId).first<{ team_id: string; resource_type: WorkspaceResourceType; resource_id: string; parent_id: string | null }>();
+  if (!row || row.parent_id) return null;
+  const membership = await getWorkspaceMembership(env, row.team_id, input.userId);
+  if (!canWriteWorkspace(membership?.role ?? null)) return null;
+  const resource = await getWorkspaceResource(env, row.resource_type, row.resource_id);
+  if (!resource || resource.team_id !== row.team_id || !await canReadResource(env, input.userId, resource)) return null;
+  const resolved = input.status === "resolved";
+  await env.DB.prepare(
+    `UPDATE resource_comments SET status = ?, resolved_by_user_id = ?, resolved_at = ?, updated_at = datetime('now')
+     WHERE id = ?`
+  ).bind(input.status, resolved ? input.userId : null, resolved ? new Date().toISOString() : null, input.commentId).run();
+  return env.DB.prepare(
+    `${COMMENT_SELECT} WHERE c.id = ?`
+  ).bind(input.commentId).first<WorkspaceComment>();
 }
 
 export function buildDecisionMemoMarkdown(input: {
