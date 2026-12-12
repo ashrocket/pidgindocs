@@ -24,7 +24,7 @@ import { listInboxItems } from "./events/query";
 import { recheckEventStreams, streamsOfUser } from "./events/live";
 import { handleEnhanceQueueBatch } from "./enhance/consumer";
 import { handleGetDoc, handleGetInteractiveDoc, handleShareDoc, handleSharePage, handleDocLog, handlePreviewDoc, handlePreviewImage, handleGetDocVersions } from "./routes/docs";
-import { handlePublishArtifact, handleListArtifacts, handleGetArtifactMeta, handlePatchArtifact, handleDeleteArtifact, handleShareArtifact, handleServeArtifact, artifactAssetResponse, handleArtifactRuntimeComplete, handleArtifactRuntimeStorage, handleArtifactTelemetry } from "./routes/artifacts";
+import { handlePublishArtifact, handleListArtifacts, handleGetArtifactMeta, handlePatchArtifact, handleDeleteArtifact, handleShareArtifact, handleServeArtifact, handleArtifactCommentsPage, artifactAssetResponse, handleArtifactRuntimeComplete, handleArtifactRuntimeStorage, handleArtifactTelemetry } from "./routes/artifacts";
 import { handleGetClientBuild, handlePostClientBuild } from "./routes/client-build";
 import { handlePostReply } from "./routes/reply";
 import { handleRegister, handleGetRegistry, handleDeregister, handleHeartbeat, handleGetInstance } from "./routes/registry";
@@ -39,7 +39,7 @@ import { handleAddToPlaylist, handleClearPlaylist, handleGeneratePlaylistBriefin
 import { handleMcp } from "./routes/mcp";
 import { handleHelpApi } from "./routes/help";
 import { handleCloseConversation, handleCreateConversation, handleGChatConfig, handleGChatEvents, handleGetConversationMessages, handleListConversations, handleMatrixConfig, handlePostConversationMessage } from "./routes/chat";
-import { handleCreateComment, handleCreateDecisionMemo, handleCreateProject, handleUpdateProject, handleWorkspaceTags, handleSetResourceTags, handleCreateTeam, handleListComments, handleListDecisionMemos, handleListWorkspaceBackups, handleListProjects, handleListTeams, handleWorkspaceFeed, handleWorkspaceOverview, handleCreateWorkspacePost, handleWorkspaceMembers, handleShareWorkspaceResource, handleSetResourceSharing } from "./routes/workspace";
+import { handleCreateComment, handleSetCommentStatus, handleCreateDecisionMemo, handleCreateProject, handleUpdateProject, handleWorkspaceTags, handleSetResourceTags, handleCreateTeam, handleListComments, handleListDecisionMemos, handleListWorkspaceBackups, handleListProjects, handleListTeams, handleWorkspaceFeed, handleWorkspaceOverview, handleCreateWorkspacePost, handleWorkspaceMembers, handleShareWorkspaceResource, handleSetResourceSharing } from "./routes/workspace";
 import { handleProjectManagementPolicy } from "./routes/project-management-policy";
 import { handleCommitDraft, handleDeleteDraft, handlePutDraft } from "./routes/drafts";
 import { handleBatch, runBatchSweep } from "./routes/batch";
@@ -215,6 +215,8 @@ export const coreRouter = {
       if ((path === "/api/workspace/comments" || path === "/api/comments") && method === "POST") {
         return await handleCreateComment(request, env);
       }
+      const commentStatusMatch = path.match(/^\/api\/comments\/([a-f0-9]{32})\/status$/);
+      if (commentStatusMatch && method === "POST") return await handleSetCommentStatus(request, env, commentStatusMatch[1]);
       if (path === "/api/workspace/memos" && method === "GET") {
         return await handleListDecisionMemos(request, env);
       }
@@ -605,6 +607,8 @@ export const coreRouter = {
 
       // Artifact viewer + same-origin assets (asset literals before :id)
       { const asset = await artifactAssetResponse(request, env, path); if (asset) return asset; }
+      const artifactCommentsMatch = path.match(/^\/a\/([a-f0-9-]+)\/comments$/);
+      if (artifactCommentsMatch && method === "GET") return await handleArtifactCommentsPage(request, env, artifactCommentsMatch[1]);
       const artifactViewMatch = path.match(/^\/a\/([a-f0-9-]+)$/);
       if (artifactViewMatch && method === "GET") {
         return await handleServeArtifact(request, env, artifactViewMatch[1]);
