@@ -1,4 +1,5 @@
 import { updateMessagePriority } from "../messages/priority";
+import { loadA2uiResponse } from "../a2ui/store";
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
@@ -573,7 +574,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_reply",
     description:
-      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
+      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. When the person answered through an A2UI form, a2ui_action holds the A2UI v1.0 action message (and a2ui_data_model the form values, if the surface set sendDataModel). replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
     inputSchema: {
       type: "object",
       properties: {
@@ -735,7 +736,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_send_message",
     description:
-      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility.",
+      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility. To ask for structured input (a form, a choice, a confirmation), send type='question' with an 'a2ui' block: A2UI v1.0 messages (createSurface, then updateComponents and updateDataModel) for one surface using the basic catalog's Text, Row, Column, List, Card, Divider, Button, TextField, CheckBox, ChoicePicker, DateTimeInput and Slider. The page draws it natively; when the person presses a button with an event action, pidgin_get_reply returns the A2UI action message as a2ui_action (and a2ui_data_model when createSurface.sendDataModel is true).",
     inputSchema: {
       type: "object",
       properties: {
@@ -754,7 +755,7 @@ const TOOLS: McpTool[] = [
           type: "array",
           minItems: 1,
           maxItems: 20,
-          description: "Ordered Markdown and artifact blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
+          description: "Ordered Markdown, artifact and A2UI form blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
           items: {
             oneOf: [
               {
@@ -779,6 +780,22 @@ const TOOLS: McpTool[] = [
                   collapsed: { type: "boolean", default: false },
                 },
                 required: ["type", "artifact_id", "summary"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  type: { type: "string", const: "a2ui" },
+                  messages: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 20,
+                    description: "A2UI v1.0 messages for one surface, each with \"version\": \"1.0\". The first is createSurface; a component with id \"root\" is required.",
+                    items: { type: "object" },
+                  },
+                  summary: { type: "string", minLength: 1, maxLength: 2000, description: "What the form asks, for clients that cannot draw it." },
+                },
+                required: ["type", "messages", "summary"],
                 additionalProperties: false,
               },
             ],
@@ -1810,11 +1827,12 @@ async function callTool(
         return toolResult(`Message ${idArg} not found.`, { id: idArg, found: false }, true);
       }
 
+      const a2ui = row.reply !== null ? await loadA2uiResponse(env, row.id) : null;
       // Many MCP clients read only this text, so it names the credential the
       // way replied_via does instead of implying the person replied.
       return toolResult(
         row.reply
-          ? `${replySender(row.replied_via)}: "${row.reply}"`
+          ? `${replySender(row.replied_via)}: "${row.reply}"${a2ui ? `\nA2UI action: ${JSON.stringify(a2ui.a2ui_action)}` : ""}`
           : `No reply yet for "${row.title}".`,
         {
           id: row.id,
@@ -1824,6 +1842,7 @@ async function callTool(
           reply: row.reply,
           replied_at: row.replied_at,
           replied_via: row.replied_via ?? null,
+          ...(a2ui ?? {}),
         }
       );
     }
@@ -2198,7 +2217,7 @@ async function callTool(
             priority,
             project,
             body: created.body,
-            visual_count: created.blocks.filter((block) => block.type === "artifact").length,
+            visual_count: created.blocks.filter((block) => block.type !== "markdown").length,
           },
         }
       );

@@ -956,7 +956,7 @@ export const coreRouter = {
         for (const message of messages as Array<Record<string, unknown>>) {
           message.link_segment = inboxSegments.get(`${message.type === "document" ? "document" : "message"}:${String(message.id)}`);
           message.visual_count = (blockMap.get(String(message.id)) ?? []).filter(
-            (block) => block.type === "artifact"
+            (block) => block.type !== "markdown"
           ).length;
         }
         return withNavShell(inboxPage(messages, { typeFilter, projectFilter, sourceFilter, unreadOnly, repliedFilter: repliedParam || "", offset: inboxOffset, hasMore, instanceCount: instanceRow?.count ?? 0, pendingCount: pendingRow?.count ?? 0, teamUpdates: teamUpdates?.items ?? [], base, shell: editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId) }) }), shellFor(userId));
