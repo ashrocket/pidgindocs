@@ -11,6 +11,12 @@ export interface A2uiLabels {
   failed: string;
   fixFields: string;
   closed: string;
+  /** Template with {{value0}}: the option or button the person picked. */
+  chose: string;
+  recommended: string;
+  readMore: string;
+  showLess: string;
+  close: string;
 }
 
 export interface A2uiSurfaceView {
@@ -66,6 +72,10 @@ export const A2UI_CSS = `
 .a2ui-button.primary{background:${theme.primary};border-color:${theme.primary};color:#fff}.a2ui-button.borderless{border-color:transparent;background:transparent;padding-left:4px;padding-right:4px;text-decoration:underline;text-underline-offset:3px}
 .a2ui-button:disabled{opacity:.55;cursor:not-allowed}.a2ui-button.chosen{opacity:1;box-shadow:0 0 0 2px ${theme.primary}}.a2ui-button.chosen::before{content:"\\2713"}.a2ui-button .a2ui-text{white-space:normal}
 .a2ui-block :focus-visible{outline:3px solid ${theme.focus};outline-offset:2px}
+.a2ui-card.closable{position:relative;padding-right:52px}.a2ui-close{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;border-radius:8px;background:transparent;color:${theme.muted};font-size:22px;line-height:1;cursor:pointer}.a2ui-close:hover{background:${theme.sand}}.a2ui-close:disabled{opacity:.4;cursor:not-allowed}
+.a2ui-text.clamped{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}.a2ui-more{border:0;background:transparent;padding:6px 0;min-height:32px;color:${theme.primary};font:inherit;font-size:14px;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.a2ui-check.detailed{align-items:flex-start;padding:10px 0}.a2ui-check.detailed input{margin-top:3px}.a2ui-option-body{display:flex;flex-direction:column;gap:2px}.a2ui-option-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.a2ui-option-description{color:${theme.muted};font-size:14px}
+.a2ui-badge{font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;background:${theme.sand};color:${theme.primary}}
 .a2ui-status{margin:14px 0 0;font-size:14px;color:${theme.muted}}.a2ui-status.error{color:${theme.error}}
 `;
 
@@ -86,6 +96,7 @@ function setAt(model,path,value){
 // Relative paths resolve inside a template item's scope, e.g. "name" in /items/2 is /items/2/name.
 function resolve(path,scope){path=String(path||'');if(path.charAt(0)==='/')return path;return (scope||'')+'/'+path;}
 function empty(v){return v===undefined||v===null||v===''||(Array.isArray(v)&&v.length===0);}
+function ext(c){var m=c&&c['@metadata'];return isObj(m)&&isObj(m.extensions)?m.extensions:{};}
 function truthy(v){return isObj(v)&&'valid' in v?Boolean(v.valid):Boolean(v);}
 
 function Surface(section,spec,labels){
@@ -157,12 +168,19 @@ Surface.prototype.inline=function(parent,text){
   parent.appendChild(document.createTextNode(text.slice(last)));
 };
 Surface.prototype.drawText=function(component,scope){
-  var self=this,el=document.createElement('div');
+  var self=this,el=document.createElement('div'),expanded=false;
   function draw(){
     var text=self.text(component.text,scope),h=/^(#{1,6})\s+(.*)$/.exec(text),node;
     if(h){node=document.createElement('h'+Math.min(6,h[1].length+1));node.className='a2ui-heading';self.inline(node,h[2]);}
     else{node=document.createElement('p');node.className='a2ui-text'+(component.variant==='caption'?' caption':'');self.inline(node,text);}
     el.replaceChildren(self.content(node));
+    var lines=ext(component).max_lines;if(!lines||h)return;
+    // max_lines extension: show that many lines and a Read more toggle when the text is longer.
+    node.style.webkitLineClamp=String(lines);
+    var more=document.createElement('button');more.type='button';more.className='a2ui-more';more.textContent=self.labels.readMore;more.hidden=true;el.appendChild(more);
+    requestAnimationFrame(function(){more.hidden=!expanded&&node.scrollHeight<=node.clientHeight+1;});
+    function show(){node.classList.toggle('clamped',!expanded);more.textContent=expanded?self.labels.showLess:self.labels.readMore;more.setAttribute('aria-expanded',String(expanded));}
+    show();more.addEventListener('click',function(){expanded=!expanded;show();});
   }
   draw();this.updaters.push(draw);return el;
 };
@@ -175,7 +193,16 @@ Surface.prototype.layout=function(className,component,scope,depth){
 Surface.prototype.drawColumn=function(c,s,d){return this.layout('a2ui-col',c,s,d);};
 Surface.prototype.drawRow=function(c,s,d){return this.layout('a2ui-row',c,s,d);};
 Surface.prototype.drawList=function(c,s,d){return this.layout('a2ui-list'+(c.direction==='horizontal'?' horizontal':''),c,s,d);};
-Surface.prototype.drawCard=function(c,s,d){var el=document.createElement('div');el.className='a2ui-card';el.appendChild(this.render(c.child,s,d));return el;};
+Surface.prototype.drawCard=function(c,s,d){
+  var self=this,el=document.createElement('div'),action=ext(c).close_action;el.className='a2ui-card';el.appendChild(this.render(c.child,s,d));
+  if(isObj(action)){
+    // close_action extension: a close button that sends its event, like a Button's action.
+    var x=document.createElement('button');x.type='button';x.className='a2ui-close';x.textContent='\u00d7';x.setAttribute('aria-label',this.labels.close);x.setAttribute('data-a2ui-component',c.id);
+    el.classList.add('closable');el.appendChild(x);this.updaters.push(function(){x.disabled=self.closed||self.busy;});
+    x.addEventListener('click',function(){if(action.event)self.send(c,action.event,s,x,true);else self.open(action,s);});
+  }
+  return el;
+};
 Surface.prototype.drawDivider=function(c){var el=document.createElement('hr');el.className='a2ui-divider'+(c.axis==='vertical'?' vertical':'');return el;};
 // Inputs write to the local data model; nothing reaches the agent until a button sends an event.
 Surface.prototype.bind=function(component,scope,read,write,control){
@@ -217,8 +244,17 @@ Surface.prototype.drawChoicePicker=function(component,scope){
   set.className='a2ui-choices'+(component.displayStyle==='chips'?' chips':'');set.setAttribute('data-a2ui-group','');opts.className='a2ui-options';
   if(component.label!==undefined){var legend=document.createElement('legend');legend.textContent=this.text(component.label,scope);this.content(legend);set.appendChild(legend);}
   var name='a2ui-'+this.surfaceId+'-'+component.id+'-'+this.inputs.length,path=isObj(component.value)&&typeof component.value['@path']==='string'?resolve(component.value['@path'],scope):null,boxes=[];
-  (component.options||[]).forEach(function(o){var l=document.createElement('label'),c=document.createElement('input'),s=document.createElement('span');
-    l.className='a2ui-check';c.type=multi?'checkbox':'radio';c.name=name;c.value=String(o.value);s.textContent=self.text(o.label,scope);self.content(s);l.appendChild(c);l.appendChild(s);opts.appendChild(l);boxes.push(c);
+  var details=isObj(ext(component).option_details)?ext(component).option_details:{};
+  (component.options||[]).forEach(function(o){var l=document.createElement('label'),c=document.createElement('input'),s=document.createElement('span'),d=details[o.value];
+    l.className='a2ui-check';c.type=multi?'checkbox':'radio';c.name=name;c.value=String(o.value);s.textContent=self.text(o.label,scope);self.content(s);l.appendChild(c);
+    if(isObj(d)&&(d.description||d.recommended)){
+      // option_details extension: a description line and a Recommended badge.
+      var body=document.createElement('span'),title=document.createElement('span');body.className='a2ui-option-body';title.className='a2ui-option-title';title.appendChild(s);
+      if(d.recommended===true){var badge=document.createElement('span');badge.className='a2ui-badge';badge.textContent=self.labels.recommended;title.appendChild(badge);}
+      body.appendChild(title);if(d.description){var p=document.createElement('span');p.className='a2ui-option-description';p.textContent=String(d.description);self.content(p);body.appendChild(p);}
+      l.classList.add('detailed');l.appendChild(body);
+    }else l.appendChild(s);
+    opts.appendChild(l);boxes.push(c);
     c.addEventListener('change',function(){var chosen=boxes.filter(function(b){return b.checked;}).map(function(b){return b.value;});if(path)self.data=setAt(self.data,path,chosen);entry.touched=true;self.edited();});});
   set.appendChild(opts);error.className='a2ui-error';error.hidden=true;error.id=name+'-error';set.appendChild(error);
   function write(){var current=self.value(component.value,scope);current=Array.isArray(current)?current.map(String):[];boxes.forEach(function(b){b.checked=current.indexOf(b.value)!==-1;});}
@@ -251,22 +287,43 @@ Surface.prototype.drawButton=function(component,scope,depth){
   function state(){button.disabled=self.closed||self.busy||self.failedCheck(component,scope)!==null;}
   this.updaters.push(state);state();
   button.addEventListener('click',function(){
-    if(action.functionCall&&action.functionCall['@call']==='openUrl'){
-      var url=self.text((action.functionCall.args||{}).url,scope);if(/^https?:\/\//i.test(url))window.open(url,'_blank','noopener,noreferrer');return;
-    }
-    if(action.event)self.send(component,action.event,scope,button);
+    if(action.event)self.send(component,action.event,scope,button);else self.open(action,scope);
   });
   return button;
 };
+Surface.prototype.open=function(action,scope){
+  if(!action.functionCall||action.functionCall['@call']!=='openUrl')return;
+  var url=this.text((action.functionCall.args||{}).url,scope);if(/^https?:\/\//i.test(url))window.open(url,'_blank','noopener,noreferrer');
+};
+// What the person picked, for the "You chose" line: the event's userMessage; else, on a surface
+// whose only input is one choice picker, the picked options; else, on a surface with no inputs,
+// the button's text. Otherwise null, and the plain "sent" line shows.
+var INPUTS=['TextField','CheckBox','ChoicePicker','DateTimeInput','Slider'];
+Surface.prototype.choiceText=function(id){
+  var self=this,c=this.components[id],ev=c&&c.action&&c.action.event;if(!ev)return null;
+  if(ev.userMessage!==undefined){var m=this.text(ev.userMessage,'');if(m)return m;}
+  var inputs=Object.keys(this.components).map(function(k){return self.components[k];}).filter(function(x){return INPUTS.indexOf(x.component)!==-1;});
+  if(inputs.length===1&&inputs[0].component==='ChoicePicker'){
+    var picker=inputs[0],picked=this.value(picker.value,'');picked=Array.isArray(picked)?picked.map(String):[];
+    var names=(picker.options||[]).filter(function(o){return picked.indexOf(String(o.value))!==-1;}).map(function(o){return self.text(o.label,'');});
+    return names.length?names.join(', '):null;
+  }
+  if(inputs.length===0){var child=this.components[c.child];return child&&child.component==='Text'?this.text(child.text,'').replace(/^#+\s*/,''):null;}
+  return null;
+};
+Surface.prototype.done=function(id){var t=this.choiceText(id);return t?String(this.labels.chose||'').replace('{{value0}}',t):this.labels.sent;};
 Surface.prototype.status=function(text,error){var s=this.section.querySelector('.a2ui-status');s.hidden=!text;s.textContent=text||'';s.classList.toggle('error',Boolean(error));return s;};
 // The pressed button stays marked, like a picked option on a decision card.
 Surface.prototype.markChosen=function(id){if(!id)return;this.section.querySelectorAll('[data-a2ui-component="'+CSS.escape(id)+'"]').forEach(function(b){b.classList.add('chosen');b.setAttribute('aria-pressed','true');});};
 Surface.prototype.close=function(){this.closed=true;this.section.querySelectorAll('input,textarea').forEach(function(c){c.disabled=true;});this.refresh();};
-Surface.prototype.send=async function(component,event,scope,button){
+// skipChecks: a close button dismisses the form, so its fields need not be valid.
+Surface.prototype.send=async function(component,event,scope,button,skipChecks){
   if(this.closed||this.busy)return;
-  var invalid=null;this.inputs.forEach(function(e){e.touched=true;});this.refresh();
-  this.inputs.forEach(function(e){if(!invalid&&!e.check())invalid=e.control;});
-  if(invalid){this.status(this.labels.fixFields,true);invalid.focus();return;}
+  if(!skipChecks){
+    var invalid=null;this.inputs.forEach(function(e){e.touched=true;});this.refresh();
+    this.inputs.forEach(function(e){if(!invalid&&!e.check())invalid=e.control;});
+    if(invalid){this.status(this.labels.fixFields,true);invalid.focus();return;}
+  }
   var self=this,context={};Object.keys(event.context||{}).forEach(function(k){var v=self.value(event.context[k],scope);context[k]=v===undefined?null:v;});
   var action={name:event.name,sourceComponentId:component.id,context:context};
   if(event.userMessage!==undefined){var m=this.text(event.userMessage,scope);if(m)action.userMessage=m;}
@@ -276,7 +333,7 @@ Surface.prototype.send=async function(component,event,scope,button){
       body:JSON.stringify({message_id:this.messageId,a2ui_action:Object.assign({surfaceId:this.surfaceId},action),a2ui_data_model:this.data})});
     var result=await response.json().catch(function(){return {};});
     if(!response.ok||!result.ok)throw Error('send');
-    this.busy=false;this.close();this.markChosen(component.id);this.status(this.labels.sent).focus();
+    this.busy=false;this.close();this.markChosen(component.id);this.status(this.done(component.id)).focus();
     // The question now has its reply, so the typed-reply form on this page has nothing left to save.
     document.querySelectorAll('[data-question="'+CSS.escape(this.messageId)+'"]').forEach(function(el){el.hidden=true;});
     document.dispatchEvent(new CustomEvent('app:reply-saved',{detail:{id:this.messageId,message:null,source:'a2ui'}}));
@@ -291,7 +348,7 @@ function mount(section){
   var spec;try{spec=JSON.parse(node.textContent);}catch(_){return;}
   var surface=new Surface(section,spec,typeof A2UI_LABELS==='object'?A2UI_LABELS:{});surfaces.push(surface);
   section.querySelector('.a2ui-root').appendChild(surface.render('root','',0));
-  if(surface.closed){surface.close();if(spec.acted){surface.markChosen(spec.chosen);surface.status(surface.labels.sent);}else if(spec.answered)surface.status(surface.labels.closed);}
+  if(surface.closed){surface.close();if(spec.acted){surface.markChosen(spec.chosen);surface.status(surface.done(spec.chosen));}else if(spec.answered)surface.status(surface.labels.closed);}
 }
 document.querySelectorAll('[data-a2ui-surface]').forEach(mount);
 })();

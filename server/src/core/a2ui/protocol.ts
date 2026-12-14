@@ -11,6 +11,13 @@
 // CheckBox, ChoicePicker, DateTimeInput and Slider, and the catalog functions
 // in SUPPORTED_FUNCTIONS. Anything else is refused at send time with a clear
 // error, so an agent learns what this renderer can draw.
+//
+// Three optional component extensions, in the spec's `@metadata.extensions`
+// (renderers that do not know them ignore them):
+//   Text:         { "max_lines": 3 } shows that many lines with "Read more".
+//   ChoicePicker: { "option_details": { "<value>": { "description": "...", "recommended": true } } }
+//   Card:         { "close_action": { "event": { "name": "dismiss" } } } draws a close button
+//                 that sends that event, like a Button's action.
 
 export const A2UI_VERSION = "1.0";
 export const A2UI_BASIC_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
@@ -95,6 +102,39 @@ function checkFunctions(value: unknown, where: string): void {
   for (const [key, item] of Object.entries(value)) checkFunctions(item, `${where}.${key}`);
 }
 
+function validAction(action: unknown): boolean {
+  return isObject(action) && (
+    (isObject(action.event) && typeof action.event.name === "string" && action.event.name.trim() !== "")
+    || (isObject(action.functionCall) && action.functionCall["@call"] === "openUrl")
+  );
+}
+
+/** The component's `@metadata.extensions`, or an empty object. */
+export function componentExtensions(component: JsonObject): JsonObject {
+  const metadata = component["@metadata"];
+  return isObject(metadata) && isObject(metadata.extensions) ? metadata.extensions : {};
+}
+
+function checkExtensions(raw: JsonObject, where: string): void {
+  const ext = componentExtensions(raw);
+  const at = `${where} (${raw.id})["@metadata"].extensions`;
+  if (ext.max_lines !== undefined && !(Number.isInteger(ext.max_lines) && (ext.max_lines as number) >= 1 && (ext.max_lines as number) <= 50)) {
+    throw new A2uiInputError(`${at}.max_lines must be a whole number from 1 to 50`);
+  }
+  if (ext.option_details !== undefined) {
+    if (!isObject(ext.option_details)) throw new A2uiInputError(`${at}.option_details must be an object keyed by option value`);
+    for (const [value, detail] of Object.entries(ext.option_details)) {
+      if (!isObject(detail) || (detail.description !== undefined && typeof detail.description !== "string")
+        || (detail.recommended !== undefined && typeof detail.recommended !== "boolean")) {
+        throw new A2uiInputError(`${at}.option_details["${value}"] must be {"description": string, "recommended": boolean}`);
+      }
+    }
+  }
+  if (ext.close_action !== undefined && !validAction(ext.close_action)) {
+    throw new A2uiInputError(`${at}.close_action must be {"event":{"name":...}} or an openUrl functionCall`);
+  }
+}
+
 function checkComponent(raw: unknown, where: string): A2uiComponent {
   if (!isObject(raw)) throw new A2uiInputError(`${where} must be an object`);
   if (typeof raw.id !== "string" || !COMPONENT_ID.test(raw.id)) {
@@ -109,16 +149,10 @@ function checkComponent(raw: unknown, where: string): A2uiComponent {
   if (raw["@catalogId"] !== undefined && raw["@catalogId"] !== A2UI_BASIC_CATALOG_ID) {
     throw new A2uiInputError(`${where} (${raw.id}) must use the basic catalog`);
   }
-  if (raw.action !== undefined) {
-    const action = raw.action;
-    const valid = isObject(action) && (
-      (isObject(action.event) && typeof action.event.name === "string" && action.event.name.trim() !== "")
-      || (isObject(action.functionCall) && action.functionCall["@call"] === "openUrl")
-    );
-    if (!valid) {
-      throw new A2uiInputError(`${where} (${raw.id}).action must be {"event":{"name":...}} or an openUrl functionCall`);
-    }
+  if (raw.action !== undefined && !validAction(raw.action)) {
+    throw new A2uiInputError(`${where} (${raw.id}).action must be {"event":{"name":...}} or an openUrl functionCall`);
   }
+  checkExtensions(raw, where);
   checkFunctions(raw, where);
   return raw as A2uiComponent;
 }
@@ -219,8 +253,11 @@ export function prepareA2uiSurface(input: unknown, where: string): PreparedA2uiS
 
   const events: PreparedA2uiSurface["events"] = [];
   for (const component of components.values()) {
-    const event = isObject(component.action) && isObject(component.action.event) ? component.action.event : null;
-    if (event && typeof event.name === "string") events.push({ name: event.name, componentId: component.id });
+    // A Button's action, or a Card's close button (close_action extension).
+    for (const action of [component.action, componentExtensions(component).close_action]) {
+      const event = isObject(action) && isObject(action.event) ? action.event : null;
+      if (event && typeof event.name === "string") events.push({ name: event.name, componentId: component.id });
+    }
   }
   return { surfaceId, messages: input as JsonObject[], events, sendDataModel };
 }

@@ -89,6 +89,22 @@ describe("A2UI protocol checks", () => {
     expect(() => prepareA2uiSurface(messages, "blocks[0]")).toThrow(error);
   });
 
+  it("accepts the card extensions and counts a close button as an event", () => {
+    const messages = [{ version: "1.0", createSurface: { surfaceId: "d", components: [
+      { id: "root", component: "Card", child: "pick", "@metadata": { extensions: { close_action: { event: { name: "dismiss" } } } } },
+      { id: "pick", component: "ChoicePicker", options: [{ label: "A", value: "a" }], value: { "@path": "/p" },
+        "@metadata": { extensions: { option_details: { a: { description: "First", recommended: true } } } } },
+    ] } }];
+    const surface = prepareA2uiSurface(messages, "blocks[0]");
+    expect(surface.events).toEqual([{ name: "dismiss", componentId: "root" }]);
+    expect(prepareA2uiAction({ name: "dismiss", sourceComponentId: "root", context: {} }, surface).action.name).toBe("dismiss");
+    const bad = (extensions: unknown, component = "Text") => [{ version: "1.0", createSurface: { surfaceId: "d", components: [
+      { id: "root", component, text: "x", child: "root", options: [], value: [], "@metadata": { extensions } }] } }];
+    expect(() => prepareA2uiSurface(bad({ max_lines: 0 }), "b")).toThrow("max_lines");
+    expect(() => prepareA2uiSurface(bad({ option_details: { a: { recommended: "yes" } } }), "b")).toThrow("option_details");
+    expect(() => prepareA2uiSurface(bad({ close_action: { event: {} } }), "b")).toThrow("close_action");
+  });
+
   it("only accepts an action the surface defines, and stamps the server's time", () => {
     const surface = prepareA2uiSurface(form(), "surface");
     expect(() => prepareA2uiAction({ name: "delete_everything", sourceComponentId: "submit", context: {} }, surface)).toThrow("not defined");
