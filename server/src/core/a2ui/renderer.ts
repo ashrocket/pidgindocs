@@ -22,6 +22,8 @@ export interface A2uiSurfaceView {
   answered: boolean;
   /** That reply came from this surface. */
   acted: boolean;
+  /** The button whose event sent it, shown as the chosen option. */
+  chosenComponentId?: string | null;
 }
 
 function esc(value: string): string {
@@ -38,7 +40,7 @@ function scriptJson(value: unknown): string {
  * when the surface cannot send (not a question, or already answered).
  */
 export function a2uiSurfaceHtml(view: A2uiSurfaceView, messageId: string | null, summary: string): string {
-  const payload = { surfaceId: view.surfaceId, messages: view.messages, dataModel: view.dataModel ?? null, answered: view.answered, acted: view.acted };
+  const payload = { surfaceId: view.surfaceId, messages: view.messages, dataModel: view.dataModel ?? null, answered: view.answered, acted: view.acted, chosen: view.chosenComponentId ?? null };
   return `<section class="a2ui-block" data-a2ui-surface="${esc(view.surfaceId)}"${messageId ? ` data-a2ui-message="${esc(messageId)}"` : ""} data-content-attribute="${esc(contentAttribute())}">
   <script type="application/json" data-a2ui-spec>${scriptJson(payload)}</script>
   <div class="a2ui-root"></div>
@@ -60,9 +62,9 @@ export const A2UI_CSS = `
 .a2ui-check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.a2ui-check input{width:20px;height:20px;margin:0;accent-color:${theme.primary}}
 .a2ui-choices{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}.a2ui-choices.chips .a2ui-options{display:flex;flex-wrap:wrap;gap:8px}.a2ui-choices.chips .a2ui-check{border:1px solid ${theme.line};border-radius:999px;padding:0 14px}
 .a2ui-error{color:${theme.error};font-size:13px;margin:0}.a2ui-invalid{border-color:${theme.error}!important}
-.a2ui-button{min-height:44px;padding:10px 16px;border:1px solid ${theme.line};border-radius:8px;background:${theme.paper};color:${theme.primary};font:inherit;font-weight:650;cursor:pointer;align-self:flex-start}
+.a2ui-button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:10px 16px;border:1px solid ${theme.line};border-radius:8px;background:${theme.paper};color:${theme.primary};font:inherit;font-weight:650;cursor:pointer;align-self:flex-start}
 .a2ui-button.primary{background:${theme.primary};border-color:${theme.primary};color:#fff}.a2ui-button.borderless{border-color:transparent;background:transparent;padding-left:4px;padding-right:4px;text-decoration:underline;text-underline-offset:3px}
-.a2ui-button:disabled{opacity:.55;cursor:not-allowed}.a2ui-button .a2ui-text{white-space:normal}
+.a2ui-button:disabled{opacity:.55;cursor:not-allowed}.a2ui-button.chosen{opacity:1;box-shadow:0 0 0 2px ${theme.primary}}.a2ui-button.chosen::before{content:"\\2713"}.a2ui-button .a2ui-text{white-space:normal}
 .a2ui-block :focus-visible{outline:3px solid ${theme.focus};outline-offset:2px}
 .a2ui-status{margin:14px 0 0;font-size:14px;color:${theme.muted}}.a2ui-status.error{color:${theme.error}}
 `;
@@ -242,7 +244,7 @@ Surface.prototype.drawSlider=function(component,scope){
   return wrap;
 };
 Surface.prototype.drawButton=function(component,scope,depth){
-  var self=this,button=document.createElement('button');
+  var self=this,button=document.createElement('button');button.setAttribute('data-a2ui-component',component.id);
   button.type='button';button.className='a2ui-button'+(component.variant==='primary'?' primary':component.variant==='borderless'?' borderless':'');
   button.appendChild(this.render(component.child,scope,depth));
   var action=component.action||{};
@@ -257,6 +259,8 @@ Surface.prototype.drawButton=function(component,scope,depth){
   return button;
 };
 Surface.prototype.status=function(text,error){var s=this.section.querySelector('.a2ui-status');s.hidden=!text;s.textContent=text||'';s.classList.toggle('error',Boolean(error));return s;};
+// The pressed button stays marked, like a picked option on a decision card.
+Surface.prototype.markChosen=function(id){if(!id)return;this.section.querySelectorAll('[data-a2ui-component="'+CSS.escape(id)+'"]').forEach(function(b){b.classList.add('chosen');b.setAttribute('aria-pressed','true');});};
 Surface.prototype.close=function(){this.closed=true;this.section.querySelectorAll('input,textarea').forEach(function(c){c.disabled=true;});this.refresh();};
 Surface.prototype.send=async function(component,event,scope,button){
   if(this.closed||this.busy)return;
@@ -272,7 +276,7 @@ Surface.prototype.send=async function(component,event,scope,button){
       body:JSON.stringify({message_id:this.messageId,a2ui_action:Object.assign({surfaceId:this.surfaceId},action),a2ui_data_model:this.data})});
     var result=await response.json().catch(function(){return {};});
     if(!response.ok||!result.ok)throw Error('send');
-    this.busy=false;this.close();this.status(this.labels.sent).focus();
+    this.busy=false;this.close();this.markChosen(component.id);this.status(this.labels.sent).focus();
     // The question now has its reply, so the typed-reply form on this page has nothing left to save.
     document.querySelectorAll('[data-question="'+CSS.escape(this.messageId)+'"]').forEach(function(el){el.hidden=true;});
     document.dispatchEvent(new CustomEvent('app:reply-saved',{detail:{id:this.messageId,message:null,source:'a2ui'}}));
@@ -287,7 +291,7 @@ function mount(section){
   var spec;try{spec=JSON.parse(node.textContent);}catch(_){return;}
   var surface=new Surface(section,spec,typeof A2UI_LABELS==='object'?A2UI_LABELS:{});surfaces.push(surface);
   section.querySelector('.a2ui-root').appendChild(surface.render('root','',0));
-  if(surface.closed){surface.close();if(spec.acted)surface.status(surface.labels.sent);else if(spec.answered)surface.status(surface.labels.closed);}
+  if(surface.closed){surface.close();if(spec.acted){surface.markChosen(spec.chosen);surface.status(surface.labels.sent);}else if(spec.answered)surface.status(surface.labels.closed);}
 }
 document.querySelectorAll('[data-a2ui-surface]').forEach(mount);
 })();
