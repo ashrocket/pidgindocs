@@ -10,7 +10,7 @@ const CONFORMANCE_TESTS = [
   "design-system", "design-systems", "design-systems-http", "diagram-zoom", "discuss", "document-audience-artifacts", "drafts",
   "enhance-anthropic", "governed-sharing-refusal", "identities", "instance-settings",
   "model-router-breaker", "model-router-config", "model-router-decision", "model-router-decision-step", "model-router-defaults", "model-router-eligibility", "model-router-endpoint", "model-router-fixed-rules", "model-router-merge", "model-router-waterfall",
-  "jwks-refetch", "jwt-verify", "library-contract", "library-search", "library-security", "message-blocks", "microsoft365", "middleware", "no-model-ids", "oauth",
+  "jwks-refetch", "jwt-verify", "library-contract", "library-search", "library-security", "mcp-server-info", "message-blocks", "microsoft365", "middleware", "no-model-ids", "oauth",
   "oauth-login", "operator-reader", "pinned-assets", "playlist", "preview", "publish-markdown", "ratelimit", "rc",
   "reader-entrypoints", "registry", "resource-sharing", "reply", "reply-isolation", "reply-liveness", "self-host", "setup-auth", "setup-page", "setup-status",
   "status-folding", "stored-html-sandbox", "theme-palette", "typeset", "viewer-preferences", "webpush", "workspace-overview",
