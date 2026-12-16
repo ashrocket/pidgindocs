@@ -12,17 +12,23 @@
 // in SUPPORTED_FUNCTIONS. Anything else is refused at send time with a clear
 // error, so an agent learns what this renderer can draw.
 //
-// Three optional component extensions, in the spec's `@metadata.extensions`
+// Four optional component extensions, in the spec's `@metadata.extensions`
 // (renderers that do not know them ignore them):
 //   Text:         { "max_lines": 3 } shows that many lines with "Read more".
 //   ChoicePicker: { "option_details": { "<value>": { "description": "...", "recommended": true } } }
 //   Card:         { "close_action": { "event": { "name": "dismiss" } } } draws a close button
 //                 that sends that event, like a Button's action.
+//   Card:         { "steps": [{ "title": "...", "description": "..." }, ...],
+//                   "done_action": { "event": { "name": "finished" } } } draws a step card:
+//                 numbered steps, one shown at a time, with "View all steps" and "Next".
+//                 On the last step "Next" becomes "Done" and sends done_action, if set.
+//                 The card's child stays the fallback for renderers without the extension.
 
 export const A2UI_VERSION = "1.0";
 export const A2UI_BASIC_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 
 export const MAX_A2UI_BLOCKS = 4;
+export const MAX_A2UI_STEPS = 12;
 export const MAX_A2UI_JSON_BYTES = 64_000;
 export const MAX_A2UI_COMPONENTS = 200;
 export const MAX_A2UI_ACTION_BYTES = 16_000;
@@ -132,6 +138,20 @@ function checkExtensions(raw: JsonObject, where: string): void {
   }
   if (ext.close_action !== undefined && !validAction(ext.close_action)) {
     throw new A2uiInputError(`${at}.close_action must be {"event":{"name":...}} or an openUrl functionCall`);
+  }
+  if (ext.steps !== undefined) {
+    if (!Array.isArray(ext.steps) || ext.steps.length < 2 || ext.steps.length > MAX_A2UI_STEPS) {
+      throw new A2uiInputError(`${at}.steps must be a list of 2 to ${MAX_A2UI_STEPS} steps`);
+    }
+    ext.steps.forEach((step, index) => {
+      if (!isObject(step) || typeof step.title !== "string" || step.title.trim() === ""
+        || (step.description !== undefined && typeof step.description !== "string")) {
+        throw new A2uiInputError(`${at}.steps[${index}] must be {"title": string, "description": string}`);
+      }
+    });
+  }
+  if (ext.done_action !== undefined && (ext.steps === undefined || !validAction(ext.done_action))) {
+    throw new A2uiInputError(`${at}.done_action needs steps and must be {"event":{"name":...}} or an openUrl functionCall`);
   }
 }
 
@@ -253,8 +273,9 @@ export function prepareA2uiSurface(input: unknown, where: string): PreparedA2uiS
 
   const events: PreparedA2uiSurface["events"] = [];
   for (const component of components.values()) {
-    // A Button's action, or a Card's close button (close_action extension).
-    for (const action of [component.action, componentExtensions(component).close_action]) {
+    // A Button's action, or a Card's close button or step card's Done button (extensions).
+    const ext = componentExtensions(component);
+    for (const action of [component.action, ext.close_action, ext.done_action]) {
       const event = isObject(action) && isObject(action.event) ? action.event : null;
       if (event && typeof event.name === "string") events.push({ name: event.name, componentId: component.id });
     }
