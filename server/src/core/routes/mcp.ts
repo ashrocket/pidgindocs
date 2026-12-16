@@ -1,6 +1,8 @@
 import { updateMessagePriority } from "../messages/priority";
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
+import { editionUiResources } from "../edition-hooks";
+import { listedAnnotations } from "../mcp-annotations";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { editionMcpWriteRefusal, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
 import { clientToolName, clientToolText, productSchemaText, sourceToolName } from "../wire-names";
@@ -111,6 +113,9 @@ interface McpTool {
 const SERVER_VERSION = "2.0.0";
 
 const SUPPORTED_PROTOCOL_VERSION = "2025-06-18";
+
+/** The MCP Apps resource type (modelcontextprotocol ext-apps RESOURCE_MIME_TYPE). */
+const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 
 const VALID_WORKSPACE_RESOURCE_TYPES = new Set(["message", "artifact", "document", "decision_memo"]);
 
@@ -2526,6 +2531,9 @@ export async function handleMcp(
           tools: {
             listChanged: false,
           },
+          resources: {
+            listChanged: false,
+          },
         },
         serverInfo: { name: editionWireFormat().mcpServerName, version: SERVER_VERSION },
         instructions: mcpInstructions(Boolean(authedAgent), Boolean(authedUser)),
@@ -2539,9 +2547,30 @@ export async function handleMcp(
 
     case "tools/list":
       return jsonRpcResult(id, { tools: [...(agentAttempt ? agentBoardTools() : authedAgent ? [...agentBoardTools(), ...TOOLS] : [...agentBoardTools(), ...TOOLS].filter((tool) => !AGENT_ONLY_BOARD_TOOLS.has(tool.name))),
-        ...ASSIGNMENT_TOOLS, ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env)]
+        ...ASSIGNMENT_TOOLS, ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env, agentAttempt ? "agent" : "person")]
         // The help tool is not offered on the public site, where the help API is not served either.
-        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema) })) });
+        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema), annotations: listedAnnotations(tool) })) });
+
+    // MCP Apps UI resources (ui://...) that some edition tools render in; see EditionUiResource.
+    case "resources/list":
+      return jsonRpcResult(id, { resources: editionUiResources(env).map(resource => ({
+        uri: resource.uri, name: resource.name, description: resource.description, mimeType: MCP_APP_MIME_TYPE,
+      })) });
+
+    case "resources/templates/list":
+      return jsonRpcResult(id, { resourceTemplates: [] });
+
+    case "resources/read": {
+      const uri = requireString(params, "uri", id);
+      if (uri instanceof Response) return uri;
+      const resource = editionUiResources(env).find(item => item.uri === uri);
+      if (!resource) return jsonRpcError(id, { code: -32002, message: "Resource not found" });
+      return jsonRpcResult(id, { contents: [{
+        uri: resource.uri, mimeType: MCP_APP_MIME_TYPE, text: resource.html(env),
+        // No outside origins: the page draws only what its tool returns and calls tools through the host.
+        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } },
+      }] });
+    }
 
     case "tools/call": {
       const requestedName = requireString(params, "name", id);
@@ -2563,7 +2592,7 @@ export async function handleMcp(
       const libraryResult = await callLibraryTool({ env, request, name: toolName, args: rawArguments });
       if (libraryResult) return jsonRpcResult(id, toolResult(libraryResult.text, libraryResult.data, libraryResult.isError));
       // Edition tools (Microsoft Teams inclusions, in one edition) are handled by the edition.
-      const editionResult = await editionCallWorkspaceTool({ env, request, name: toolName, args: rawArguments });
+      const editionResult = await editionCallWorkspaceTool({ env, request, userId: authedUser?.userId, name: toolName, args: rawArguments });
       if (editionResult) return jsonRpcResult(id, toolResult(editionResult.text, editionResult.data, editionResult.isError));
       // Team events: an agent credential reads as the agent, anyone else as the person.
       if (isEventTool(toolName)) {
