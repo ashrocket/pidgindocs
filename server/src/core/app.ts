@@ -1,3 +1,4 @@
+import { handleAgentLiveChat } from "./live-chat/route";
 import { handleDocumentAudience } from "./routes/document-audience";
 import { linkSegments } from "./short-links";
 // The PidginCore router: every route that the shared engine serves, in the order that it matches them.
@@ -175,6 +176,11 @@ export const coreRouter = {
       if (path === "/api/design-check") return await handleDesignCheck(request, env, ctx);
       if (path === "/api/favorites" || path.startsWith("/api/favorites/")) return await handleFavorites(request, env);
       if (path === "/api/notes" || path.startsWith("/api/notes/")) return await handleNotes(request, env);
+      const agentChat = path.match(/^\/api\/agent-chat\/([A-Za-z0-9_-]{1,64})$/);
+      if (agentChat) {
+        try { return await handleAgentLiveChat(request, env, agentChat[1]); }
+        catch { return json({ ok:false, error:"agent_chat_unavailable" }, 503); }
+      }
       if (path === "/api/events" && method === "GET") return await handleListEvents(request, env);
       if (path === "/api/events/ticket" && method === "POST") return await handleEventTicket(request, env);
       if (path === "/api/events/ws" && method === "GET") return await handleEventsWebSocket(request, env);

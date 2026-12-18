@@ -40,6 +40,10 @@ class_name = "TeamEventsDO"
 name = "MATRIX_SYNC"
 class_name = "MatrixSyncDO"
 
+[[durable_objects.bindings]]
+name = "AGENT_CHAT"
+class_name = "AgentChatRoom"
+
 # Durable Object migrations are append-only. v1 matches wrangler.legacy.toml, so a
 # Worker first deployed from that config keeps working. Never edit or drop a tag
 # that was already applied; add a new, later tag for each new class.
@@ -50,6 +54,10 @@ new_sqlite_classes = ["MatrixSyncDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["TeamEventsDO"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["AgentChatRoom"]
 
 [vars]
 ENVIRONMENT = "development"
