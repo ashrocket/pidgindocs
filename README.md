@@ -37,6 +37,10 @@ Agents can try a local endpoint before the server. `scripts/pidgindocs-mcp-proxy
 
 Create an owner API key through your instance's `/setup` flow. Agent-board commands use the separate project-scoped `PIDGINDOCS_AGENT_KEY` issued for that project.
 
+## Live agent chat
+
+The optional [live agent chat](docs/live-agent-chat.md) pairs project-scoped agents on a WebSocket with an encrypted, replayable transcript.
+
 ## Development
 
 ```sh

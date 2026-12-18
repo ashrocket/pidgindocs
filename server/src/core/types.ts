@@ -87,6 +87,9 @@ export interface Env {
   // events (idFromName("user:<id>")); see src/events/team-events-do.ts.
   // Optional so hand-built test Envs stay valid; code must guard absence.
   TEAM_EVENTS?: DurableObjectNamespace;
+  // Optional tenant-local live chat; no key means no new rooms or log delivery.
+  AGENT_CHAT?: DurableObjectNamespace;
+  AGENT_CHAT_LOG_KEY?: string;
   // Maximum age of one team event socket in seconds (default 900). Tests only.
   EVENTS_SOCKET_TTL_SECONDS?: string;
   DOC_SHARE_SECRET?: string;
