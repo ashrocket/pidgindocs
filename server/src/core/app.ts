@@ -159,6 +159,11 @@ export const coreRouter = {
         return await handleAppleAppSiteAssociation(env);
       }
 
+      // OpenAI plugin domain verification: the exact challenge token as plain text, only where it is set.
+      if (path === "/.well-known/openai-apps-challenge" && method === "GET" && env.OPENAI_APPS_CHALLENGE) {
+        return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+      }
+
       // Notify (Stop hook + external providers)
       if (path === "/api/notify" && method === "POST") {
         return await handleNotify(request, env);
