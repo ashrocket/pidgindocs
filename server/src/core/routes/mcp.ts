@@ -1,4 +1,5 @@
 import { updateMessagePriority } from "../messages/priority";
+import { loadA2uiResponse } from "../a2ui/store";
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
 import { editionUiResources } from "../edition-hooks";
@@ -58,6 +59,7 @@ import {
   canReadWorkspace,
   canWriteWorkspace,
   createComment,
+  setCommentStatus,
   createProject,
   createTeam,
   getProjectById,
@@ -205,7 +207,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_comments",
     description:
-      "List shared comments for a team, optionally narrowed to a specific resource.",
+      "List shared comments for a team, optionally narrowed to a specific resource. A comment with a parent_id is a reply. A top-level comment carries status (open or resolved) and, when it is about a passage, anchor_quote with anchor_prefix and anchor_suffix.",
     inputSchema: {
       type: "object",
       properties: {
@@ -220,7 +222,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_create_comment",
     description:
-      "Create a shared comment on a message, artifact, document, or decision memo inside a team.",
+      "Create a shared comment on a message, artifact, document, or decision memo inside a team. To reply, pass parent_id: the id of a top-level comment (replies are one level deep). To comment on a passage of an artifact, pass anchor.quote: the exact text as it appears in the page, with up to 32 characters before it (anchor.prefix) and after it (anchor.suffix) when the text appears more than once.",
     inputSchema: {
       type: "object",
       properties: {
@@ -228,10 +230,35 @@ const TOOLS: McpTool[] = [
         project_id: { type: "string" },
         resource_type: { type: "string", enum: ["message", "artifact", "document", "decision_memo"] },
         resource_id: { type: "string", minLength: 1 },
-        parent_id: { type: "string" },
+        parent_id: { type: "string", description: "A top-level comment to reply to." },
         body: { type: "string", minLength: 1 },
+        anchor: {
+          type: "object",
+          description: "The passage a top-level comment is about. Leave it out for the whole page.",
+          properties: {
+            quote: { type: "string", minLength: 1, maxLength: 1000 },
+            prefix: { type: "string", maxLength: 64 },
+            suffix: { type: "string", maxLength: 64 },
+          },
+          required: ["quote"],
+          additionalProperties: false,
+        },
       },
       required: ["team_id", "resource_type", "resource_id", "body"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "pidgin_resolve_comment",
+    description:
+      "Resolve a comment thread when its point is addressed, or reopen it. Pass the id of the top-level comment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        comment_id: { type: "string", minLength: 1 },
+        status: { type: "string", enum: ["resolved", "open"] },
+      },
+      required: ["comment_id", "status"],
       additionalProperties: false,
     },
   },
@@ -552,7 +579,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_reply",
     description:
-      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
+      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. When the person answered through an A2UI form, a2ui_action holds the A2UI v1.0 action message (and a2ui_data_model the form values, if the surface set sendDataModel). replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
     inputSchema: {
       type: "object",
       properties: {
@@ -714,7 +741,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_send_message",
     description:
-      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility.",
+      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility. To ask for structured input (a form, a choice, a confirmation), send type='question' with an 'a2ui' block: A2UI v1.0 messages (createSurface, then updateComponents and updateDataModel) for one surface using the basic catalog's Text, Row, Column, List, Card, Divider, Button, TextField, CheckBox, ChoicePicker, DateTimeInput and Slider. The page draws it natively; when the person presses a button with an event action, pidgin_get_reply returns the A2UI action message as a2ui_action (and a2ui_data_model when createSurface.sendDataModel is true).",
     inputSchema: {
       type: "object",
       properties: {
@@ -733,7 +760,7 @@ const TOOLS: McpTool[] = [
           type: "array",
           minItems: 1,
           maxItems: 20,
-          description: "Ordered Markdown and artifact blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
+          description: "Ordered Markdown, artifact and A2UI form blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
           items: {
             oneOf: [
               {
@@ -758,6 +785,22 @@ const TOOLS: McpTool[] = [
                   collapsed: { type: "boolean", default: false },
                 },
                 required: ["type", "artifact_id", "summary"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  type: { type: "string", const: "a2ui" },
+                  messages: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 20,
+                    description: "A2UI v1.0 messages for one surface, each with \"version\": \"1.0\". The first is createSurface; a component with id \"root\" is required.",
+                    items: { type: "object" },
+                  },
+                  summary: { type: "string", minLength: 1, maxLength: 2000, description: "What the form asks, for clients that cannot draw it." },
+                },
+                required: ["type", "messages", "summary"],
                 additionalProperties: false,
               },
             ],
@@ -944,6 +987,15 @@ function requireString(
     return invalidParams(id, `"${key}" must be a non-empty string`);
   }
   return value.trim();
+}
+
+/** A comment anchor from tool arguments, or null when there is none. */
+function anchorArgument(value: unknown): { quote: string; prefix: string | null; suffix: string | null } | null {
+  if (!value || typeof value !== "object") return null;
+  const anchor = value as Record<string, unknown>;
+  if (typeof anchor.quote !== "string") return null;
+  const text = (field: unknown) => (typeof field === "string" ? field : null);
+  return { quote: anchor.quote, prefix: text(anchor.prefix), suffix: text(anchor.suffix) };
 }
 
 function optionalString(params: Record<string, unknown>, key: string): string | undefined {
@@ -1185,6 +1237,7 @@ async function callTool(
           resourceId,
           body,
           parentId: optionalString(args, "parent_id") || null,
+          anchor: anchorArgument(args.anchor),
         });
       } catch (error) {
         if (error instanceof MentionRejected) return toolResult(error.message, { error: error.message }, true);
@@ -1194,6 +1247,20 @@ async function callTool(
         return toolResult("Forbidden.", { error: "forbidden" }, true);
       }
       return toolResult(`Created comment ${comment.id}.`, { comment });
+    }
+
+    case "pidgin_resolve_comment": {
+      const commentId = requireString(args, "comment_id", null);
+      if (commentId instanceof Response) {
+        return toolResult("Invalid comment id.", { error: '"comment_id" must be a non-empty string' }, true);
+      }
+      const status = args.status;
+      if (status !== "resolved" && status !== "open") {
+        return toolResult("Invalid status.", { error: '"status" must be "resolved" or "open"' }, true);
+      }
+      const comment = await setCommentStatus(env, { userId, commentId, status });
+      if (!comment) return toolResult("Comment not found.", { error: "not found" }, true);
+      return toolResult(`${status === "resolved" ? "Resolved" : "Reopened"} comment ${comment.id}.`, { comment });
     }
 
     case "pidgin_list_decision_memos": {
@@ -1765,11 +1832,12 @@ async function callTool(
         return toolResult(`Message ${idArg} not found.`, { id: idArg, found: false }, true);
       }
 
+      const a2ui = row.reply !== null ? await loadA2uiResponse(env, row.id) : null;
       // Many MCP clients read only this text, so it names the credential the
       // way replied_via does instead of implying the person replied.
       return toolResult(
         row.reply
-          ? `${replySender(row.replied_via)}: "${row.reply}"`
+          ? `${replySender(row.replied_via)}: "${row.reply}"${a2ui ? `\nA2UI action: ${JSON.stringify(a2ui.a2ui_action)}` : ""}`
           : `No reply yet for "${row.title}".`,
         {
           id: row.id,
@@ -1779,6 +1847,7 @@ async function callTool(
           reply: row.reply,
           replied_at: row.replied_at,
           replied_via: row.replied_via ?? null,
+          ...(a2ui ?? {}),
         }
       );
     }
@@ -2153,7 +2222,7 @@ async function callTool(
             priority,
             project,
             body: created.body,
-            visual_count: created.blocks.filter((block) => block.type === "artifact").length,
+            visual_count: created.blocks.filter((block) => block.type !== "markdown").length,
           },
         }
       );
