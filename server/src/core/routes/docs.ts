@@ -9,12 +9,15 @@ import { verifySession, resolveApiKeyUser, resolveCallerUserId, unauthorized } f
 import { sendOwnerEmail, emailWrapper } from "../email";
 import { renderPreviewPng } from "../preview/render";
 import { theme } from "../web/theme";
-import { editionSlug, versionBannerId } from "../wire-names";
+import { contentAttribute, editionSlug, versionBannerId } from "../wire-names";
+import { pageHeaders } from "../page-csp";
 import { UsageRefused, editionProductName, editionTicketResolver, reserveEditionUsage, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { DOCUMENT_FAMILY_SQL, documentFamilyBinds } from "../documents/family";
 import { appPath, basePath } from "../base-path";
 import { translationLanguages, type Language } from "../translation-languages";
 import { operatorReader, type ReaderLabels } from "../documents/operator-reader";
+import { addDocumentNavigation, documentBar, documentBarStyle, positionsOwnElements, belowBarScript, pageLanguage, isAppSessionRequest } from "../documents/navigation";
+import { linkSegment, linkSegments, requestLinkSegment } from "../short-links";
 import { boardTicket, bulletinRules } from "../bulletin-lifecycle";
 
 const ONE_HOUR = 60 * 60 * 1000;
@@ -120,18 +123,6 @@ const PROTECTION_STYLE = `<style>
   img, svg, video, canvas, iframe { max-width: 100%; height: auto; }
   table { max-width: 100%; display: block; overflow-x: auto; }
   pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #pidgin-share-link {
-    position: fixed;
-    bottom: 10px;
-    right: 14px;
-    font-size: 11px;
-    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-    color: rgba(0,0,0,0.3);
-    text-decoration: none;
-    z-index: 9999;
-  }
-  #pidgin-share-link:hover { color: rgba(0,0,0,0.55); }
-  @media print { #pidgin-share-link { display: none; } }
 </style>`;
 
 function protectionScript(docId: string, logEndpoint: string): string {
@@ -159,41 +150,6 @@ function protectionScript(docId: string, logEndpoint: string): string {
   window.addEventListener('beforeprint', function() { report('print_attempt'); });
 })();
 </script>`;
-}
-
-function shareLink(docId: string, base: string): string {
-  const shareEndpoint = escHtml(appPath(base, `/api/docs/${encodeURIComponent(docId)}/share`));
-
-  return `<a href="#" id="pidgin-share-link" data-share-endpoint="${shareEndpoint}" onclick="(function(e){
-  e.preventDefault();
-  var link = e.currentTarget;
-  var endpoint = link.getAttribute('data-share-endpoint');
-  if (!endpoint) { return; }
-  link.textContent = '…';
-  fetch(endpoint, { method: 'POST', credentials: 'same-origin' })
-    .then(function(r){ return r.json(); })
-    .then(function(d){
-      if (!d.ok) { link.textContent = '↗ share'; return; }
-      var url = d.data.url;
-      if (navigator.share) {
-        navigator.share({ title: document.title || 'Document', url: url })
-          .then(function(){ link.textContent = '↗ share'; })
-          .catch(function(){ link.textContent = '↗ share'; });
-      } else {
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(url)
-            .then(function(){
-              link.textContent = '✓ copied';
-              setTimeout(function(){ link.textContent = '↗ share'; }, 2000);
-            })
-            .catch(function(){ link.textContent = '↗ share'; });
-        } else {
-          link.textContent = 'link ready';
-        }
-      }
-    })
-    .catch(function(){ link.textContent = '↗ share'; });
-})(event)">↗ share</a>`;
 }
 
 const MOBILE_VIEWPORT = `<meta name="viewport" content="width=device-width, initial-scale=1">`;
@@ -240,13 +196,14 @@ const versionBannerStyle = (): string => `<style>
   #${versionBannerId()} li { margin: 2px 0; }
 </style>`;
 
-function wrapHtml(html: string, docId: string, logEndpoint: string, banner = "", base = ""): string {
+function wrapHtml(html: string, docId: string, logEndpoint: string, banner = "", base = "", bar = ""): string {
   // The typesetter stores root-relative asset URLs ("/a/assets/mermaid.js", the sound module) in the
   // document. Under a base path they are served at the prefix, so fix them when the page is served.
   if (base) html = html.replace(/"\/a\/assets\//g, '"' + appPath(base, "/a/assets/"));
-  const script = protectionScript(docId, logEndpoint);
-  const share = shareLink(docId, base);
-  const bannerStyle = banner ? versionBannerStyle() : "";
+  const script = (bar && positionsOwnElements(html) ? belowBarScript() : "") + protectionScript(docId, logEndpoint);
+  const bannerStyle = (bar ? documentBarStyle() : "") + (banner ? versionBannerStyle() : "");
+  // The bar is fixed, so its place in the markup only sets reading order: first.
+  const lead = bar + banner;
   // Every rendered diagram gets its own zoom, so readers never have to zoom the whole page.
   const zoom = hasDiagram(html) ? DIAGRAM_ZOOM : "";
 
@@ -263,12 +220,12 @@ function wrapHtml(html: string, docId: string, logEndpoint: string, banner = "",
       html = html.replace(/(<html[^>]*>)/i, `$1<head>${headInject}</head>`);
     }
     // Function replacements: banner text holds titles, which may contain "$".
-    if (banner) {
+    if (lead) {
       html = /<body[^>]*>/i.test(html)
-        ? html.replace(/<body[^>]*>/i, (tag) => `${tag}${banner}`)
-        : html.replace(/<\/head>/i, (tag) => `${tag}${banner}`);
+        ? html.replace(/<body[^>]*>/i, (tag) => `${tag}${lead}`)
+        : html.replace(/<\/head>/i, (tag) => `${tag}${lead}`);
     }
-    html = html.replace(/<\/body>/i, () => `${zoom}${share}${script}</body>`);
+    html = html.replace(/<\/body>/i, () => `${zoom}${script}</body>`);
     return html;
   }
 
@@ -282,10 +239,9 @@ ${PROTECTION_STYLE}
 ${bannerStyle}
 </head>
 <body>
-${banner}
+${lead}
 ${html}
 ${zoom}
-${share}
 ${script}
 </body>
 </html>`;
@@ -317,12 +273,13 @@ async function versionBanner(env: Env, docId: string, row: DocViewRow): Promise<
     if (latestVersion <= version) return "";
     return `<aside id="${versionBannerId()}" aria-label="Document version">This is version ${version}. ` +
       `A newer version (v${latestVersion}) of this document exists — ` +
-      `<a href="${appPath(env, `/docs/${encodeURIComponent(latest.id)}`)}" aria-label="Open version ${latestVersion}">open it</a></aside>`;
+      `<a href="${appPath(env, `/docs/${await linkSegment(env, { kind: "document", id: latest.id })}`)}" aria-label="Open version ${latestVersion}">open it</a></aside>`;
   }
   const earlier = family.slice(1).filter((entry) => (entry.doc_version ?? 1) < version);
   if (version <= 1 || earlier.length === 0) return "";
+  const codes = await linkSegments(env, earlier.map((entry) => ({ kind: "document_version" as const, id: entry.id })), true);
   const items = earlier.map((entry) =>
-    `<li><a href="${appPath(env, `/docs/${encodeURIComponent(entry.id)}`)}">Version ${entry.doc_version ?? 1}</a> · ` +
+    `<li><a href="${appPath(env, `/docs/${codes.get(`document_version:${entry.id}`)}`)}">Version ${entry.doc_version ?? 1}</a> · ` +
     `<time datetime="${escHtml(entry.created_at)}">${escHtml(entry.created_at.slice(0, 10))}</time>` +
     `${entry.title === latest.title ? "" : ` · ${escHtml(entry.title)}`}</li>`).join("");
   return `<aside id="${versionBannerId()}" class="${editionSlug()}-version-current" aria-label="Document version">` +
@@ -358,11 +315,6 @@ interface DocViewRow {
   // copy has none (it shows versions from doc_version in its own lists).
   in_app?: boolean;
   viewer_id?: string | null;
-}
-
-function isAppSessionRequest(request: Request): boolean {
-  const cookieSession = /(?:^|;\s*)session=/.test(request.headers.get("Cookie") ?? "");
-  return !cookieSession && (request.headers.get("Authorization") ?? "").startsWith("Session ");
 }
 
 // Shared load + authorize for the static and interactive viewers. Returns the
@@ -438,7 +390,7 @@ export async function handleGetDoc(
   // string intact so magic-token links keep working.
   if (row.interactive === 1) {
     const url = new URL(request.url);
-    return Response.redirect(`${url.origin}${appPath(env, `/idoc/${docId}`)}${url.search}`, 302);
+    return Response.redirect(`${url.origin}${appPath(env, `/idoc/${requestLinkSegment(request, docId)}`)}${url.search}`, 302);
   }
 
   const rawHtml = await loadDocHtml(env, row);
@@ -482,7 +434,9 @@ export async function handleGetDoc(
     const ticket = context ? boardTicket(context.original_reference, row.body, bulletinRules(env), await editionTicketResolver(env, row.team_id!)) : null;
     const requestedLanguage = new URL(request.url).searchParams.get("reader_lang") as Language | null;
     const language = requestedLanguage && translationLanguages(env).includes(requestedLanguage) ? requestedLanguage : "en";
-    const reader = await operatorReader({ rawHtml, base: basePath(env), language, title: row.title || "Document", sourceUrl,
+    // "View original" keeps a chosen language, so the original's bar reads the same.
+    const originalUrl = language === requestedLanguage ? `${sourceUrl}${sourceQuery.size ? "&" : "?"}reader_lang=${language}` : sourceUrl;
+    const reader = await operatorReader({ rawHtml, base: basePath(env), language, title: row.title || "Document", sourceUrl: originalUrl,
       returnUrl: appPath(env, "/workspace") + (returnQuery ? `?${returnQuery}` : ""),
       returnLabel: context?.board_kind === "commons" ? "Back to Bulletin" : "Back to workspace",
       author: context?.author, createdAt: row.created_at, ticket: ticket ? { key: ticket.key, url: ticket.appUrl ? appPath(env, ticket.appUrl) : ticket.url } : null,
@@ -490,7 +444,13 @@ export async function handleGetDoc(
     wrapped = reader.html;
     contentSecurity = reader.csp;
   } else {
-    wrapped = wrapHtml(rawHtml, docId, `${workerUrl}/api/docs/log`, banner, basePath(env));
+    // The Apple app shows a document inside its own navigation and its web view
+    // does not repeat the session header on link taps, so its copy has no bar.
+    const params = new URL(request.url).searchParams;
+    const bar = row.in_app ? "" : documentBar({ base: basePath(env), docId, language: pageLanguage(request, env), signedIn: !!row.viewer_id,
+      canShare: !!row.viewer_id && (!!row.team_id || row.user_id === row.viewer_id),
+      token: row.via_token ? { token: params.get("token")!, expires: params.get("expires")! } : undefined }, readerLabels);
+    wrapped = wrapHtml(rawHtml, docId, `${workerUrl}/api/docs/log`, banner, basePath(env), bar);
   }
   // A document's content never changes for a given id, but its version banner
   // does once a newer version is published. Devices keep a copy briefly and
@@ -498,9 +458,11 @@ export async function handleGetDoc(
   const cacheControl = requestedReader || row.team_id || editionWorkspaceSignInOnly(env)
     ? "private, no-store"
     : isPublic ? "public, max-age=300, stale-while-revalidate=3600" : "private, max-age=300, stale-while-revalidate=86400";
+  // The bar's labels follow the browser's language when the address names none.
+  const vary: Record<string, string> = requestedReader ? {} : { Vary: "Accept-Language" };
   const etag = await contentTag(wrapped);
   if (request.headers.get("If-None-Match")?.split(/\s*,\s*/).some((tag) => tag.replace(/^W\//, "") === etag)) {
-    return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": cacheControl } });
+    return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": cacheControl, ...vary } });
   }
 
   if (row.user_id) {
@@ -531,6 +493,7 @@ export async function handleGetDoc(
       "Referrer-Policy": "no-referrer",
       "Cache-Control": cacheControl,
       ETag: etag,
+      ...vary,
     },
   });
 }
@@ -543,7 +506,8 @@ export async function handleGetInteractiveDoc(
   request: Request,
   env: Env,
   docId: string,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  readerLabels?: ReaderLabels,
 ): Promise<Response> {
   const rowOrResponse = await loadAuthorizedDoc(request, env, docId);
   if (rowOrResponse instanceof Response) return rowOrResponse;
@@ -562,7 +526,28 @@ export async function handleGetInteractiveDoc(
 
   ctx.waitUntil(logAccess(env, docId, "view", request));
 
-  const rendered = ensureViewport(rawHtml);
+  const inApp = isAppSessionRequest(request);
+  const params = new URL(request.url).searchParams;
+  const requestedReader = params.get("reader") === "1";
+  const language = pageLanguage(request, env);
+  const token = row.via_token ? { token: params.get("token")!, expires: params.get("expires")! } : undefined;
+  const page = appPath(env, `/idoc/${encodeURIComponent(docId)}`);
+  let rendered: string;
+  let contentSecurity = INTERACTIVE_CSP;
+  if (requestedReader) {
+    const query = new URLSearchParams();
+    if (token) { query.set("token", token.token); query.set("expires", token.expires); }
+    query.set("reader_lang", language);
+    const reader = await operatorReader({ rawHtml, base: basePath(env), language, title: row.title || "Document",
+      sourceUrl: `${page}?${query}`, returnUrl: row.viewer_id ? appPath(env, "/workspace") : null,
+      returnLabel: "Back to workspace", createdAt: row.created_at }, readerLabels);
+    rendered = reader.html;
+    contentSecurity = reader.csp;
+  } else {
+    rendered = ensureViewport(rawHtml);
+    if (!inApp) rendered = await addDocumentNavigation(rendered, { base: basePath(env), docId,
+      pagePath: `/idoc/${encodeURIComponent(docId)}`, language, signedIn: !!row.viewer_id, canShare: false, token }, readerLabels);
+  }
   if (row.user_id) {
     try {
       await reserveEditionUsage(
@@ -584,8 +569,10 @@ export async function handleGetInteractiveDoc(
     headers: {
       "Content-Length": String(new TextEncoder().encode(rendered).byteLength),
       "Content-Type": "text/html",
-      "Content-Security-Policy": INTERACTIVE_CSP,
-      "Cache-Control": row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : row.public === 1 ? "public, max-age=3600" : "private, max-age=86400",
+      "Content-Security-Policy": contentSecurity,
+      Vary: "Accept-Language",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": requestedReader || !inApp || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : row.public === 1 ? "public, max-age=3600" : "private, max-age=86400",
     },
   });
 }
@@ -677,11 +664,12 @@ export async function handlePreviewDoc(
   const workerUrl = env.WORKER_URL || new URL(request.url).origin;
   const title = row.title || "Shared document";
   const description = buildDescription(rawHtml, `Shared via ${editionProductName()}`);
-  const previewUrl = `${workerUrl}/p/${docId}${url.search}`;
+  const linkId = requestLinkSegment(request, docId);
+  const previewUrl = `${workerUrl}/p/${linkId}${url.search}`;
   const contentUrl = isPublic
-    ? `${workerUrl}/docs/${docId}`
-    : `${workerUrl}/docs/${docId}${url.search}`;
-  const ogImage = `${workerUrl}/p/${docId}/og.png${url.search}`;
+    ? `${workerUrl}/docs/${linkId}`
+    : `${workerUrl}/docs/${linkId}${url.search}`;
+  const ogImage = `${workerUrl}/p/${linkId}/og.png${url.search}`;
 
   const escTitle = escHtml(title);
   const escDesc = escHtml(description);
@@ -818,6 +806,75 @@ export async function handleShareDoc(
   }
 }
 
+// What buildShareDocData refuses, and the status a page gives for each. Its other errors are faults.
+const SHARE_REFUSALS: Record<string, number> = {
+  "document not found": 404,
+  "sharing window expired (1 week from creation)": 403,
+  "Publish to team before sharing this private document link.": 403,
+};
+
+const SHARE_PAGE_STYLE = `
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: ${theme.surface}; color: ${theme.ink}; }
+  main { width: min(100%, 520px); background: ${theme.paper}; border: 1px solid #d5e2e1; border-radius: 12px; padding: 28px; box-sizing: border-box; }
+  h1 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; }
+  p { margin: 0 0 16px; color: ${theme.muted}; overflow-wrap: anywhere; }
+  input { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 0 0 12px; padding: 10px 12px; font: 14px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: ${theme.ink}; background: ${theme.surface}; border: 1px solid #c4d8d7; border-radius: 8px; }
+  button { min-height: 44px; margin: 0 8px 16px 0; padding: 10px 16px; font: inherit; font-weight: 600; font-size: 15px; line-height: 1.2; color: #fff; background: ${theme.primary};
+    border: 1px solid ${theme.primary}; border-radius: 8px; cursor: pointer; }
+  button[data-share] { color: ${theme.primary}; background: ${theme.paper}; }
+  a { display: inline-flex; align-items: center; min-height: 44px; color: ${theme.accent}; font-weight: 600; }
+  :focus-visible { outline: 3px solid ${theme.accent}; outline-offset: 2px; }
+  p[role=status]:empty { margin: 0; }
+  [hidden] { display: none; }
+`;
+
+// Copies with the clipboard where the browser has one; otherwise it selects the link for a manual copy.
+const SHARE_PAGE_SCRIPT = `
+  const field = document.querySelector("input"), state = document.querySelector("[role=status]");
+  const copy = document.querySelector("button[data-copy]"), send = document.querySelector("button[data-share]");
+  const select = () => { field.focus(); field.select(); state.textContent = copy.dataset.select; };
+  copy.addEventListener("click", () => { if (!navigator.clipboard) return select(); navigator.clipboard.writeText(field.value).then(() => { state.textContent = copy.dataset.copied; }, select); });
+  field.addEventListener("focus", () => field.select());
+  if (navigator.share) { send.hidden = false; send.addEventListener("click", () => { navigator.share({ title: send.dataset.title, url: field.value }).catch(() => {}); }); }
+`;
+
+// The share page — GET /docs/:id/share. A document page is sandboxed and can
+// call nothing, so its bar links here: a first-party page that makes the link
+// for the signed-in viewer and shows it, under the same rules as the API.
+export async function handleSharePage(request: Request, env: Env, docId: string, readerLabels?: ReaderLabels): Promise<Response> {
+  const callerUserId = await resolveCallerUserId(request, env);
+  if (!callerUserId) return unauthorized();
+  const language = pageLanguage(request, env);
+  const label = (key: string) => escHtml(readerLabels ? readerLabels(key, language, {}) : key);
+  let data: ShareDocData | null = null;
+  let refusal = "";
+  let status = 200;
+  try {
+    data = await buildShareDocData(env, docId, request.url, callerUserId);
+  } catch (error) {
+    refusal = error instanceof Error ? error.message : "";
+    status = SHARE_REFUSALS[refusal] ?? 500;
+    if (status === 500) { console.error(error); refusal = "share generation failed"; }
+  }
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  // A language the address chose goes back with the reader, so the document's bar reads the same.
+  const chosen = new URL(request.url).searchParams.get("reader_lang") === language ? `?reader_lang=${language}` : "";
+  const back = `<a href="${escHtml(appPath(env, `/docs/${encodeURIComponent(docId)}`) + chosen)}">${label("Back to document")}</a>`;
+  const body = data
+    ? `<p ${contentAttribute()}>${escHtml(data.title)}</p>
+<input type="text" readonly value="${escHtml(data.url)}" aria-label="${label("Share link")}" translate="no">
+<button type="button" data-copy data-copied="${label("Copied")}" data-select="${label("Select the link and copy it.")}">${label("Copy link")}</button><button type="button" data-share data-title="${escHtml(data.title)}" hidden>${label("Share")}</button>
+<p role="status"></p>
+<p>${label(data.expires_at ? "Anyone with this link can read this document for one hour." : "Only people who can already read this document can open this link.")}</p>
+${back}<script nonce="${nonce}">${SHARE_PAGE_SCRIPT}</script>`
+    : `<p role="alert">${label(refusal)}</p>${back}`;
+  const html = `<!DOCTYPE html><html lang="${language}"><head><meta charset="utf-8">${MOBILE_VIEWPORT}<title>${label("Share link")} · ${escHtml(editionProductName())}</title><style>${SHARE_PAGE_STYLE}</style></head><body><main><h1>${label("Share link")}</h1>${body}</main></body></html>`;
+  // The page can hold a link that opens the document for anyone, so nothing keeps a copy of it.
+  return new Response(html, { status, headers: { ...pageHeaders(nonce), "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
+}
+
 export async function buildShareDocData(
   env: Env,
   docId: string,
@@ -840,7 +897,7 @@ export async function buildShareDocData(
   if (row.team_id || editionWorkspaceSignInOnly(env)) {
     if (!await canReadResource(env, ownerUserId, row)) throw new Error("document not found");
     const origin = env.WORKER_URL || (requestUrl ? new URL(requestUrl).origin : "");
-    return { url: `${origin}/docs/${docId}`, title: row.title, expires_at: null, sharing_closes_at: null };
+    return { url: `${origin}/docs/${await linkSegment(env, { kind: "document", id: docId })}`, title: row.title, expires_at: null, sharing_closes_at: null };
   }
   const createdAt = parseCreatedAt(row.created_at);
   if (Date.now() > createdAt + ONE_WEEK) {
@@ -850,7 +907,7 @@ export async function buildShareDocData(
   const expiresAt = Date.now() + ONE_HOUR;
   const token = await signToken(docId, expiresAt, env.DOC_SHARE_SECRET ?? env.API_KEY);
   const workerUrl = env.WORKER_URL || (requestUrl ? new URL(requestUrl).origin : "");
-  const shareUrl = `${workerUrl}/p/${docId}?token=${token}&expires=${expiresAt}`;
+  const shareUrl = `${workerUrl}/p/${await linkSegment(env, { kind: "document_version", id: docId })}?token=${token}&expires=${expiresAt}`;
 
   return {
     url: shareUrl,

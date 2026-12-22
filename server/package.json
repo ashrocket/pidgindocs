@@ -40,16 +40,19 @@
     }
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.4.11",
+    "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261022.1",
+    "@playwright/test": "^1.65.1",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5",
-    "wrangler": "^4.156.0"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "2.0.1",
     "@resvg/resvg-wasm": "^2.6.2",
-    "jose": "^6.2.13",
-    "marked": "^18.1.1",
+    "entities": "8.1.0",
+    "jose": "^6.3.0",
+    "marked": "^18.4.0",
     "satori": "^0.63.2"
   },
   "overrides": {

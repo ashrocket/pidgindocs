@@ -1,3 +1,4 @@
+import type { SelfHostContext } from "./self-host";
 export interface Env {
   WEB_OBSERVABILITY?: string;
   DB: D1Database;
@@ -42,10 +43,15 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
   WORKER_URL: string;
+  // Set only by core/worker.ts on a self-hosted install; never a Worker variable.
+  SELF_HOST?: SelfHostContext;
   // Optional URL path prefix such as "/alice" for a Solo deployment served at
   // https://example.com/alice. Unset or empty means the app lives at the origin root
   // (Teams tenants, self-hosted). See core/base-path.ts.
   BASE_PATH?: string;
+  // Optional OpenAI plugin domain-verification token, served at /.well-known/openai-apps-challenge.
+  // Not a secret: OpenAI reads it publicly. Unset: the path answers 404.
+  OPENAI_APPS_CHALLENGE?: string;
   // Separate browser origin used for scripted artifact iframes. Production
   // uses a dedicated worker domain.
   ARTIFACT_EMBED_ORIGIN?: string;
@@ -118,6 +124,19 @@ export interface Env {
   HELP_EMBED_MODEL?: string;
   // "false" turns off every AI call for help (lexical article matches only).
   HELP_ASK_ENABLED?: string;
+  // Design check (server/src/core/design-check/). Browser Rendering binding; absent = the check
+  // reads the page's HTML and CSS without rendering it.
+  BROWSER?: Fetcher;
+  // Design system URL the design check page offers first.
+  DESIGN_CHECK_DEFAULT_SYSTEM_URL?: string;
+  // GitHub token for private repositories and pull requests, and the repositories it may read
+  // ("owner/repo" or "owner/*", comma-separated). The token is never sent for another repository.
+  DESIGN_CHECK_GITHUB_TOKEN?: string;
+  DESIGN_CHECK_GITHUB_REPOS?: string;
+  // Host suffixes the design check must not fetch, comma-separated.
+  DESIGN_CHECK_BLOCKED_HOSTS?: string;
+  // "false" turns the design check off.
+  DESIGN_CHECK_ENABLED?: string;
 }
 
 export type EnhanceLevel = "polish" | "enrich" | "research";
@@ -209,6 +228,12 @@ export type MessageBlockInput =
       producer_action?: string;
       summary: string;
       collapsed?: boolean;
+    }
+  | {
+      // A2UI v1.0 messages for one surface (see a2ui/protocol.ts).
+      type: "a2ui";
+      messages: unknown[];
+      summary: string;
     };
 
 export interface InstanceIdentity {
@@ -220,12 +245,16 @@ export interface InstanceIdentity {
 
 export interface ReplyPayload {
   message_id: string;
-  reply: string;
+  // Optional when a2ui_action is given: the reply text is made from the action.
+  reply?: string;
+  // An A2UI action from a surface in the question (see a2ui/protocol.ts).
+  a2ui_action?: unknown;
+  a2ui_data_model?: unknown;
 }
 
 export type ApiResponse<T = unknown> =
   | { ok: true; data: T }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string; access_controls_url?: string };
 
 export interface User {
   id: string;
@@ -277,6 +306,34 @@ export interface WorkspaceComment {
   author_user_id: string;
   created_at: string;
   updated_at: string;
+  /** The quoted passage a top-level comment is about; null for the whole page. */
+  anchor_quote?: string | null;
+  anchor_prefix?: string | null;
+  anchor_suffix?: string | null;
+  /** A spot on the page, as JSON (see CommentPoint); null for a passage or the whole page. */
+  anchor_point?: string | null;
+  resolved_by_user_id?: string | null;
+  resolved_at?: string | null;
+}
+
+/**
+ * Where a top-level comment is pinned: a passage, as a W3C TextQuoteSelector (the exact text with a
+ * little context on each side), or a spot on the page.
+ */
+export interface CommentAnchor {
+  quote?: string | null;
+  prefix?: string | null;
+  suffix?: string | null;
+  point?: CommentPoint | null;
+}
+
+/** A spot: the element's child-index path from the body, the spot within it (0 to 1), and the spot on the whole page. */
+export interface CommentPoint {
+  path: string;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
 }
 
 export interface AgentIdentity {

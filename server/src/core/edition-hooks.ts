@@ -4,6 +4,7 @@ import type { OAuthTokenRecord } from "./oauth-tokens";
 // (the hosted edition's installer, imported first by its Worker entry). Each deployment
 // serves one customer, so these hooks never hold two customers' settings. Without
 // an edition (self-hosted PidginCore) every check below allows the action.
+import type { ShortLinkKind, ShortLinkRef } from "./short-links";
 import type { Env, WorkspaceResourceType } from "./types";
 import { coreLoginPage } from "./web/login";
 import { appPath } from "./base-path";
@@ -55,6 +56,12 @@ export interface ApiKeyAccountSql {
 /** A mention in a post or comment was refused (for example, the person is not a team member). Editions extend it. */
 export class MentionRejected extends Error {}
 
+/** A project name was refused (malformed, reserved or taken). Editions that name projects throw it. */
+export class ProjectNameRejected extends Error {
+  /** 409 for a taken name, 422 for an invalid one. */
+  constructor(message: string, readonly status: 409 | 422 = 422) { super(message); this.name = "ProjectNameRejected"; }
+}
+
 /** A mention to store once its resource exists. */
 export interface MentionRecord {
   teamId: string; authorId: string; recipients: string[]; resourceType: WorkspaceResourceType;
@@ -67,6 +74,8 @@ export interface ContentStoredInput { userId: string; kind: "message" | "documen
 export interface EditionMcpTool { name: string; description: string; inputSchema: Record<string, unknown>; [key: string]: unknown }
 /** The result of an edition tool call made through people's connections. */
 export interface EditionToolResult { text: string; data?: unknown; isError?: boolean }
+/** An MCP Apps UI resource (`ui://...`, text/html;profile=mcp-app) that an edition serves for its tools. */
+export interface EditionUiResource { uri: string; name: string; description: string; html(env: Env): string }
 /** The result of an edition board tool: the API response it wraps, or a refusal message. */
 export type EditionBoardToolOutcome = { response: Response } | { error: string };
 
@@ -221,6 +230,8 @@ export interface EditionHooks {
   ticketResolver(env: Env, teamId: string | undefined): Promise<EditionTicketResolver | null>;
   /** Text added to the ticket-links sentence of the Bulletin board help, such as `, or names an issue of a project connected to <product>`; empty for none. */
   ticketHelpText(): string;
+  /** The help articles this edition ships: raw Markdown sources and a version that changes with them. Core default: none. */
+  helpCorpus(): { version: string; sources: readonly { file: string; raw: string }[] };
   /** Runs when a person opens help in a team (for example a welcome checklist). */
   onHelpOpened(env: Env, input: { teamId: string; userId: string }): Promise<void>;
   /** The team that the person last chose, from the request; core takes the first team. */
@@ -243,6 +254,14 @@ export interface EditionHooks {
   resolveMentions(env: Env, teamId: string, authorId: string, text: string): Promise<string[]>;
   /** Stores mentions once their post or comment exists. */
   recordMentions(env: Env, input: MentionRecord): Promise<void>;
+  /** Short link codes by `${kind}:${id}`; with `mint` it creates missing ones. Core has none, so links keep the UUID. */
+  shortCodes(env: Env, refs: readonly ShortLinkRef[], mint: boolean): Promise<Map<string, string>>;
+  /** The item that a short link code names for this viewer, or null. With `readableBy`, null also when that user can't read the item. */
+  resolveShortCode(env: Env, code: string, viewerId: string | null, options?: { readableBy?: string }): Promise<{ kind: ShortLinkKind; id: string } | null>;
+  /** The short name of a project for its link, or null. With `mint` it assigns one when missing. */
+  projectName(env: Env, projectId: string, mint: boolean): Promise<string | null>;
+  /** Statements, run in the same batch as a project insert, that store its name. Throws ProjectNameRejected for a refused name. */
+  projectNameStatements(env: Env, input: { projectId: string; slug: string; requested?: string }): Promise<D1PreparedStatement[]>;
   /** The sign-in page. */
   loginPage(env: Env, error?: string, next?: string): Promise<Response>;
   /** True when this edition does not serve the request: the path of a feature it does not have. Core default: false. */
@@ -255,14 +274,18 @@ export interface EditionHooks {
   errorResponse(error: unknown): Response | null;
   /** True when the deployment serves the document audience route. Core default: false. */
   documentAudienceEnabled(env: Env): boolean;
+  /** The edition's Access controls screen for governed teams, or null when the edition has none. Core default: null. */
+  accessControlsUrl(env: Env): string | null;
   /** MCP tools for agent board credentials and people (for example a security digest). */
   agentBoardTools: readonly EditionMcpTool[];
   /** Handles a tool from agentBoardTools; undefined for any other tool. */
   callAgentBoardTool(input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionBoardToolOutcome | undefined>;
   /** Extra MCP tools for people's connections in this deployment (for example Microsoft Teams inclusions). */
-  workspaceTools(env: Env): readonly EditionMcpTool[];
-  /** Handles a tool from workspaceTools; undefined for any other tool. */
-  callWorkspaceTool(input: { env: Env; request: Request; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined>;
+  workspaceTools(env: Env, caller?: "agent" | "person"): readonly EditionMcpTool[];
+  /** Handles a tool from workspaceTools; undefined for any other tool. `userId` is the person behind the connection (OAuth or API key), absent for an Agent key. */
+  callWorkspaceTool(input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined>;
+  /** MCP Apps UI resources that the edition's tools render in (for example a runbook run checklist). Core default: none. */
+  uiResources(env: Env): readonly EditionUiResource[];
   /** Wraps the router for one request: may refuse it before `serve` runs, and meters it after. Core serves it unchanged. */
   meterRequest(request: Request, env: Env, ctx: ExecutionContext, serve: () => Promise<Response>): Promise<Response>;
   /** Counts bytes that arrived in a request that did not declare its size, once the handler knows how many it stored. */
@@ -306,8 +329,13 @@ const PIDGIN_CORE_DEFAULTS: EditionHooks = {
   libraryEnabled: () => true,
   contentStoreStatements: () => [],
   replyStoreStatements: () => [],
+  shortCodes: async () => new Map(),
+  resolveShortCode: async () => null,
+  projectName: async () => null,
+  projectNameStatements: async () => [],
   ticketResolver: async () => null,
   ticketHelpText: () => "",
+  helpCorpus: () => ({ version: "none", sources: [] }),
   onHelpOpened: async () => {},
   afterSignIn: async () => {},
   selectedSpace: async (_request, _userId, teams) => teams[0] ?? null,
@@ -353,10 +381,12 @@ const PIDGIN_CORE_DEFAULTS: EditionHooks = {
   accountSections: async () => [],
   errorResponse: () => null,
   documentAudienceEnabled: () => false,
+  accessControlsUrl: () => null,
   agentBoardTools: [],
   callAgentBoardTool: async () => undefined,
   workspaceTools: () => [],
   callWorkspaceTool: async () => undefined,
+  uiResources: () => [],
   meterRequest: (_request, _env, _ctx, serve) => serve(),
   recordBytesUp: async () => {},
   aiBudgetLeft: async () => Infinity,
@@ -420,10 +450,15 @@ export const editionAccountIdentities = (env: Env, user: { id: string; email: st
 export const editionLibraryEnabled = (env: Env): boolean => hooks.libraryEnabled(env);
 export const editionContentStoreStatements: EditionHooks["contentStoreStatements"] = (env,input) => hooks.contentStoreStatements(env,input);
 export const editionReplyStoreStatements: EditionHooks["replyStoreStatements"] = (env,input) => hooks.replyStoreStatements(env,input);
+export const editionShortCodes: EditionHooks["shortCodes"] = (env,refs,mint) => hooks.shortCodes(env,refs,mint);
+export const editionResolveShortCode: EditionHooks["resolveShortCode"] = (env,code,viewerId,options) => hooks.resolveShortCode(env,code,viewerId,options);
+export const editionProjectName: EditionHooks["projectName"] = (env,projectId,mint) => hooks.projectName(env,projectId,mint);
+export const editionProjectNameStatements: EditionHooks["projectNameStatements"] = (env,input) => hooks.projectNameStatements(env,input);
 export const editionOnBoardPost = (env: Env, entry: unknown): Promise<void> => hooks.onBoardPost(env, entry);
 export const editionAfterSignIn = (env: Env, input: { userId: string; email: string }): Promise<void> => hooks.afterSignIn(env, input);
 export const editionTicketResolver = (env: Env, teamId: string | undefined): Promise<EditionTicketResolver | null> => hooks.ticketResolver(env, teamId);
 export const editionTicketHelpText = (): string => hooks.ticketHelpText();
+export const editionHelpCorpus: EditionHooks["helpCorpus"] = () => hooks.helpCorpus();
 export const editionOnHelpOpened = (env: Env, input: { teamId: string; userId: string }): Promise<void> => hooks.onHelpOpened(env, input);
 export const editionSelectedSpace = <T extends { id: string }>(request: Request, userId: string, teams: T[]): Promise<T | null> =>
   hooks.selectedSpace(request, userId, teams) as Promise<T | null>;
@@ -449,13 +484,16 @@ export const editionAccountSections = (env: Env, userId: string | null): Promise
 export const editionReaderLabels = (): ReaderLabels | undefined => hooks.readerLabels;
 export const editionErrorResponse = (error: unknown): Response | null => hooks.errorResponse(error);
 export const editionDocumentAudienceEnabled = (env: Env): boolean => hooks.documentAudienceEnabled(env);
+export const editionAccessControlsUrl = (env: Env): string | null => hooks.accessControlsUrl(env);
 export const editionLoginPage = (env: Env, error?: string, next?: string): Promise<Response> => hooks.loginPage(env, error, next);
 export const editionAgentBoardTools = (): readonly EditionMcpTool[] => hooks.agentBoardTools;
 export const editionCallAgentBoardTool = (input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionBoardToolOutcome | undefined> =>
   hooks.callAgentBoardTool(input);
-export const editionWorkspaceTools = (env: Env): readonly EditionMcpTool[] => hooks.workspaceTools(env);
-export const editionCallWorkspaceTool = (input: { env: Env; request: Request; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined> =>
+/** `caller` is "agent" for an Agent key, which has no person behind it; "person" otherwise. */
+export const editionWorkspaceTools = (env: Env, caller: "agent" | "person" = "person"): readonly EditionMcpTool[] => hooks.workspaceTools(env, caller);
+export const editionCallWorkspaceTool = (input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined> =>
   hooks.callWorkspaceTool(input);
+export const editionUiResources = (env: Env): readonly EditionUiResource[] => hooks.uiResources(env);
 export const editionMeterRequest = (request: Request, env: Env, ctx: ExecutionContext, serve: () => Promise<Response>): Promise<Response> =>
   hooks.meterRequest(request, env, ctx, serve);
 export const editionAiBudgetLeft = (env: Env): Promise<number> => hooks.aiBudgetLeft(env);

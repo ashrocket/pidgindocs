@@ -1,4 +1,5 @@
 import { handleDocumentAudience } from "./routes/document-audience";
+import { linkSegments } from "./short-links";
 // The PidginCore router: every route that the shared engine serves, in the order that it matches them.
 // An edition adds its own routes and pages through the route blocks of core/edition-routes.ts, each
 // at a fixed point so that the order stays the same, and its own behaviour through the hooks of
@@ -8,8 +9,9 @@ import { handleDocumentAudience } from "./routes/document-audience";
 import { basePath, prefixBasePath, stripBasePath } from "./base-path";
 import { editionRoutes, HOURLY_CRON, WORKSPACE_BACKUP_CRON } from "./edition-routes";
 import { secureCookie } from "./cookies";
-import { TenantWriteRefused, editionAccountActiveSql, editionMeterRequest, editionBlocksRequest, editionAccountSections, editionBrand, editionDocumentAudienceEnabled, editionErrorResponse, editionLoginPage, editionProductName, editionPublicSite, editionReaderLabels, editionSelectedSpace, editionShell } from "./edition-hooks";
+import { TenantWriteRefused, editionAccountActiveSql, editionMeterRequest, editionBlocksRequest, editionAccountSections, editionBrand, editionAccessControlsUrl, editionDocumentAudienceEnabled, editionErrorResponse, editionLoginPage, editionProductName, editionPublicSite, editionReaderLabels, editionSelectedSpace, editionShell } from "./edition-hooks";
 import { messageReadSql } from "./workspace-access";
+import { restrictedContentTeams } from "./content-policy";
 import { Env, EnhanceJob } from "./types";
 import { corsHeaders, json } from "./utils";
 import { logEventName } from "./wire-names";
@@ -21,8 +23,8 @@ import { handleDeferredActions, handleEventTicket, handleEventsWebSocket, handle
 import { listInboxItems } from "./events/query";
 import { recheckEventStreams, streamsOfUser } from "./events/live";
 import { handleEnhanceQueueBatch } from "./enhance/consumer";
-import { handleGetDoc, handleGetInteractiveDoc, handleShareDoc, handleDocLog, handlePreviewDoc, handlePreviewImage, handleGetDocVersions } from "./routes/docs";
-import { handlePublishArtifact, handleListArtifacts, handleGetArtifactMeta, handlePatchArtifact, handleDeleteArtifact, handleShareArtifact, handleServeArtifact, artifactAssetResponse, handleArtifactRuntimeComplete, handleArtifactRuntimeStorage, handleArtifactTelemetry } from "./routes/artifacts";
+import { handleGetDoc, handleGetInteractiveDoc, handleShareDoc, handleSharePage, handleDocLog, handlePreviewDoc, handlePreviewImage, handleGetDocVersions } from "./routes/docs";
+import { handlePublishArtifact, handleListArtifacts, handleGetArtifactMeta, handlePatchArtifact, handleDeleteArtifact, handleShareArtifact, handleServeArtifact, handleArtifactCommentsPage, artifactAssetResponse, handleArtifactRuntimeComplete, handleArtifactRuntimeStorage, handleArtifactTelemetry } from "./routes/artifacts";
 import { handleGetClientBuild, handlePostClientBuild } from "./routes/client-build";
 import { handlePostReply } from "./routes/reply";
 import { handleRegister, handleGetRegistry, handleDeregister, handleHeartbeat, handleGetInstance } from "./routes/registry";
@@ -37,7 +39,7 @@ import { handleAddToPlaylist, handleClearPlaylist, handleGeneratePlaylistBriefin
 import { handleMcp } from "./routes/mcp";
 import { handleHelpApi } from "./routes/help";
 import { handleCloseConversation, handleCreateConversation, handleGChatConfig, handleGChatEvents, handleGetConversationMessages, handleListConversations, handleMatrixConfig, handlePostConversationMessage } from "./routes/chat";
-import { handleCreateComment, handleCreateDecisionMemo, handleCreateProject, handleUpdateProject, handleWorkspaceTags, handleSetResourceTags, handleCreateTeam, handleListComments, handleListDecisionMemos, handleListWorkspaceBackups, handleListProjects, handleListTeams, handleWorkspaceFeed, handleWorkspaceOverview, handleCreateWorkspacePost, handleWorkspaceMembers, handleShareWorkspaceResource, handleSetResourceSharing } from "./routes/workspace";
+import { handleCreateComment, handleSetCommentStatus, handleCreateDecisionMemo, handleCreateProject, handleUpdateProject, handleWorkspaceTags, handleSetResourceTags, handleCreateTeam, handleListComments, handleListDecisionMemos, handleListWorkspaceBackups, handleListProjects, handleListTeams, handleWorkspaceFeed, handleWorkspaceOverview, handleCreateWorkspacePost, handleWorkspaceMembers, handleShareWorkspaceResource, handleSetResourceSharing } from "./routes/workspace";
 import { handleProjectManagementPolicy } from "./routes/project-management-policy";
 import { handleCommitDraft, handleDeleteDraft, handlePutDraft } from "./routes/drafts";
 import { handleBatch, runBatchSweep } from "./routes/batch";
@@ -57,6 +59,10 @@ import { theme } from "./web/theme";
 import { inboxPage, registryPage, setupPage, statsPage, tocPage } from "./web/index";
 import { handleListHandoffs, handleSetHandoffArchive, handleSetHandoffRead } from "./routes/handoffs";
 import { handleFavorites } from "./routes/favorites";
+import { handleDesignCheck } from "./routes/design-check";
+import { designCheckConfig } from "./design-check/run";
+import { designCheckPage } from "./web/design-check";
+import { handleViewerPreferences } from "./routes/viewer-preferences";
 import { handleNotes } from "./routes/notes";
 import { loadMessageBlocks } from "./messages/store";
 import { verifySession, verifyOwnerCredential, unauthorized, resolveApiKeyUser, resolveCallerUserId, resolveSessionUserId } from "./middleware";
@@ -66,6 +72,8 @@ import { getSetupStatus } from "./setup/status";
 import { createInviteCode } from "./invites";
 import { handleOwnerUsers, handleOwnerInviteCode } from "./routes/owner-admin";
 import { handleLibrary } from "./library";
+import { handleAssignments } from "./assignments/routes";
+import { renderAudio } from "./audio/web";
 
 export const coreRouter = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -98,6 +106,7 @@ export const coreRouter = {
       { const routed = await editionRoutes().controlBeforeOwner?.(routeContext); if (routed) return routed; }
       { const routed = await editionRoutes().hostingBeforeOwner?.(routeContext); if (routed) return routed; }
       await ensureOwnerExists(env);
+      { const routed = await handleAssignments(request, env, path); if (routed) return routed; }
 
       { const routed = await editionRoutes().controlOnboarding?.(routeContext); if (routed) return routed; }
       { const routed = await editionRoutes().hostingManaged?.(routeContext); if (routed) return routed; }
@@ -150,6 +159,11 @@ export const coreRouter = {
         return await handleAppleAppSiteAssociation(env);
       }
 
+      // OpenAI plugin domain verification: the exact challenge token as plain text, only where it is set.
+      if (path === "/.well-known/openai-apps-challenge" && method === "GET" && env.OPENAI_APPS_CHALLENGE) {
+        return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+      }
+
       // Notify (Stop hook + external providers)
       if (path === "/api/notify" && method === "POST") {
         return await handleNotify(request, env);
@@ -162,6 +176,8 @@ export const coreRouter = {
       if (path === "/api/workspace/feed" && method === "GET") return await handleWorkspaceFeed(request, env);
       if (path === "/api/workspace/overview" && method === "GET") return await handleWorkspaceOverview(request, env);
       { const routed = await editionRoutes().teamsApi?.(routeContext); if (routed) return routed; }
+      if (path === "/api/viewer/preferences") return await handleViewerPreferences(request, env);
+      if (path === "/api/design-check") return await handleDesignCheck(request, env, ctx);
       if (path === "/api/favorites" || path.startsWith("/api/favorites/")) return await handleFavorites(request, env);
       if (path === "/api/notes" || path.startsWith("/api/notes/")) return await handleNotes(request, env);
       if (path === "/api/events" && method === "GET") return await handleListEvents(request, env);
@@ -204,6 +220,8 @@ export const coreRouter = {
       if ((path === "/api/workspace/comments" || path === "/api/comments") && method === "POST") {
         return await handleCreateComment(request, env);
       }
+      const commentStatusMatch = path.match(/^\/api\/comments\/([a-f0-9]{32})\/status$/);
+      if (commentStatusMatch && method === "POST") return await handleSetCommentStatus(request, env, commentStatusMatch[1]);
       if (path === "/api/workspace/memos" && method === "GET") {
         return await handleListDecisionMemos(request, env);
       }
@@ -557,7 +575,7 @@ export const coreRouter = {
       // Interactive document viewer — /idoc/:id (scripts run, strict CSP)
       const idocMatch = path.match(/^\/idoc\/([a-f0-9-]+)$/);
       if (idocMatch && method === "GET") {
-        return await handleGetInteractiveDoc(request, env, idocMatch[1], ctx);
+        return await handleGetInteractiveDoc(request, env, idocMatch[1], ctx, editionReaderLabels());
       }
 
       // Artifacts — versioned, self-contained pages at /a/:id.
@@ -594,6 +612,8 @@ export const coreRouter = {
 
       // Artifact viewer + same-origin assets (asset literals before :id)
       { const asset = await artifactAssetResponse(request, env, path); if (asset) return asset; }
+      const artifactCommentsMatch = path.match(/^\/a\/([a-f0-9-]+)\/comments$/);
+      if (artifactCommentsMatch && method === "GET") return await handleArtifactCommentsPage(request, env, artifactCommentsMatch[1]);
       const artifactViewMatch = path.match(/^\/a\/([a-f0-9-]+)$/);
       if (artifactViewMatch && method === "GET") {
         return await handleServeArtifact(request, env, artifactViewMatch[1]);
@@ -621,6 +641,10 @@ export const coreRouter = {
       const shareMatch = path.match(/^\/(?:api\/)?docs\/([a-f0-9-]+)\/share$/);
       if (shareMatch && method === "POST") {
         return await handleShareDoc(request, env, shareMatch[1]);
+      }
+      // The share page that a document page's bar links to
+      if (shareMatch && method === "GET" && !path.startsWith("/api/")) {
+        return await handleSharePage(request, env, shareMatch[1], editionReaderLabels());
       }
 
       // Client-side access event logging (beacon endpoint)
@@ -930,9 +954,14 @@ export const coreRouter = {
           env,
           messages.map((message) => String((message as Record<string, unknown>).id))
         );
+        // One read-only lookup for the page; rows without a code keep their UUID.
+        const inboxSegments = await linkSegments(env, (messages as Array<Record<string, unknown>>).map((message) => ({
+          kind: message.type === "document" ? "document" as const : "message" as const, id: String(message.id),
+        })));
         for (const message of messages as Array<Record<string, unknown>>) {
+          message.link_segment = inboxSegments.get(`${message.type === "document" ? "document" : "message"}:${String(message.id)}`);
           message.visual_count = (blockMap.get(String(message.id)) ?? []).filter(
-            (block) => block.type === "artifact"
+            (block) => block.type !== "markdown"
           ).length;
         }
         return withNavShell(inboxPage(messages, { typeFilter, projectFilter, sourceFilter, unreadOnly, repliedFilter: repliedParam || "", offset: inboxOffset, hasMore, instanceCount: instanceRow?.count ?? 0, pendingCount: pendingRow?.count ?? 0, teamUpdates: teamUpdates?.items ?? [], base, shell: editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId) }) }), shellFor(userId));
@@ -946,9 +975,13 @@ export const coreRouter = {
           `SELECT * FROM messages WHERE team_id IS NULL AND type = 'document' AND (doc_key IS NOT NULL OR body IS NOT NULL) AND COALESCE(is_latest, 1) = 1 AND ${messageReadSql("messages")} ORDER BY created_at DESC`
         ).bind(userId, userId).all();
         const tocTeams = await listTeams(env, userId);
-        return withNavShell(tocPage(docs.results, tocTeams, base, editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId, tocTeams) })), shellFor(userId));
+        const governedTeams = new Set<string>();
+        for (const team of tocTeams) if (await restrictedContentTeams(env, team.id)) governedTeams.add(team.id);
+        const access = { governedTeams, accessControlsUrl: editionAccessControlsUrl(env) };
+        return withNavShell(tocPage(docs.results, tocTeams, base, editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId, tocTeams) }), access), shellFor(userId));
       }
       { const routed = await editionRoutes().hostingWorkspacePages?.(routeContext); if (routed) return routed; }
+      if ((path === "/audio" || /^\/audio\/[^/]+$/.test(path)) && method === "GET") return await renderAudio(request, env, path);
       // Commute is now Audio. /commute/latest stays as it was.
       if (path === "/commute" && method === "GET") {
         return new Response(null, { status: 302, headers: { Location: "/audio" } });
@@ -963,6 +996,14 @@ export const coreRouter = {
           "SELECT * FROM instances WHERE user_id = ? ORDER BY last_heartbeat DESC"
         ).bind(userId).all();
         return withNavShell(registryPage(instances.results, base), shellFor(userId));
+      }
+
+      if (path === "/design-check" && method === "GET") {
+        const userId = await resolveCallerUserId(request, env);
+        if (!userId) return await editionLoginPage(env);
+        const config = designCheckConfig(env);
+        if (!config.enabled) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+        return withNavShell(designCheckPage({ base, defaultDesignSystem: config.defaultDesignSystem, browser: config.browser }), shellFor(userId));
       }
 
       if (path === "/stats" && method === "GET") {

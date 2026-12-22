@@ -156,4 +156,4 @@ export function libraryTabsHtml(base: string, current: "artifacts" | "documents"
   return `<nav class="library-tabs" aria-label="Library"><a href="${esc(appPath(base, "/artifacts"))}"${page("artifacts")}>Artifacts</a><a href="${esc(appPath(base, "/toc"))}"${page("documents")}>Documents</a></nav>`;
 }
 
-export const LIBRARY_TABS_CSS = ".library-tabs{display:flex;gap:8px;margin-top:8px}.library-tabs a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--c-muted);text-decoration:none;border-bottom:2px solid transparent}.library-tabs a[aria-current=page]{color:var(--c-ink);border-bottom-color:var(--c-primary)}";
+export const LIBRARY_TABS_CSS = ".library-tabs{display:flex;gap:8px;margin:0 0 1rem -10px}.library-tabs a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--c-muted);text-decoration:none;border-bottom:2px solid transparent}.library-tabs a[aria-current=page]{color:var(--c-ink);border-bottom-color:var(--c-primary)}";

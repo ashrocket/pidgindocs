@@ -1,9 +1,9 @@
 import { contentPolicy } from "../content-policy";
 import { issueArtifactRuntimeToken, resolveArtifactRuntimeUser } from "../artifacts/runtime-auth";
 import { artifactEditSql, assertWorkspacePublishScope, canReadResource, messageReadSql, parseSharing, WorkspaceAccessError, type Sharing } from "../workspace-access";
-import { setResourceSharing, SharingError } from "../workspace";
+import { canWriteWorkspace, getWorkspaceMembership, setResourceSharing, SharingError } from "../workspace";
 import type { Env } from "../types";
-import { editionAccountLimits, editionWireFormat, UsageRefused, releaseEditionUsage, reserveEditionUsage, editionWorkspaceSignInOnly } from "../edition-hooks";
+import { editionAccountLimits, editionReaderLabels, editionWireFormat, UsageRefused, releaseEditionUsage, reserveEditionUsage, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { json } from "../utils";
 import { resolveCallerUserId, unauthorized, isEntraUser } from "../middleware";
 import { sendPushNotification } from "../push/apns";
@@ -11,7 +11,7 @@ import { checkRateLimit } from "../ratelimit";
 import {
   ArtifactConflictError,
   ArtifactInputError,
-  artifactUrl,
+  artifactLink,
   deleteArtifact,
   getArtifactById,
   listArtifactVersions,
@@ -26,10 +26,20 @@ import {
   verifyArtifactToken,
   type ArtifactRow,
 } from "../artifacts/store";
+import { linkSegment, linkSegments, segmentKey } from "../short-links";
 import { artifactCsp, designSystemStyleBlock, wrapArtifactHtml } from "../artifacts/render";
 import { getDesignSystem } from "../design-systems";
 import { compileDesignSystem } from "../documents/design-system";
-import { basePath } from "../base-path";
+import { appPath, basePath } from "../base-path";
+import { operatorReader } from "../documents/operator-reader";
+import { addDocumentNavigation, documentBar, documentBarStyle, isAppSessionRequest, pageLanguage, type DocumentBarInput } from "../documents/navigation";
+import { contentUsesAttributes, frameNonce } from "../artifacts/attributes";
+import { attributesRuntimeScript } from "../artifacts/attributes-runtime";
+import { artifactFrameCsp, artifactFramePage } from "../artifacts/frame";
+import { commentsBridgeBlock, commentsNonce } from "../artifacts/comments-bridge";
+import { artifactCommentsPage } from "../artifacts/comments-page";
+import { defaultViewerPreferences, framePreferenceNames } from "../viewer-preferences";
+import { editionSlug } from "../wire-names";
 import { callAnthropic } from "../enhance/anthropic";
 import { runTier, AiAllowanceSpentError, AiTierError } from "../ai/run";
 
@@ -101,6 +111,9 @@ export async function handlePublishArtifact(
       userId,
     });
 
+    const segment = await linkSegment(env, { kind: "artifact", id: result.artifact.id });
+    const link = await artifactLink(env, result.artifact.id);
+
     // Omitted keeps legacy behavior; explicit false makes first-publish quiet
     // for child widgets; true forces a notification for any publish.
     const shouldPush = body.notify === true || (body.notify === undefined && result.created);
@@ -118,11 +131,11 @@ export async function handlePublishArtifact(
         ok: true,
         data: {
           id: result.artifact.id,
-          url: artifactUrl(env, result.artifact.id),
+          url: link,
           version: result.version,
           title: result.artifact.title,
           created: result.created,
-          artifact: serializeArtifact(env, result.artifact, userId),
+          artifact: serializeArtifact(env, result.artifact, userId, segment),
         },
       },
       result.created ? 201 : 200
@@ -170,10 +183,11 @@ export async function handleListArtifacts(request: Request, env: Env): Promise<R
     libraryTag: url.searchParams.get("library_tag") || undefined,
   });
 
+  const segments = await linkSegments(env, page.artifacts.map((a) => ({ kind: "artifact" as const, id: a.id })));
   return json({
     ok: true,
     data: {
-      artifacts: page.artifacts.map((a) => serializeArtifact(env, a, userId)),
+      artifacts: page.artifacts.map((a) => serializeArtifact(env, a, userId, segments.get(segmentKey("artifact", a.id)))),
       next_cursor: page.nextCursor,
       has_more: page.hasMore,
     },
@@ -197,7 +211,7 @@ export async function handleGetArtifactMeta(
   return json({
     ok: true,
     data: {
-      artifact: serializeArtifact(env, row, userId),
+      artifact: serializeArtifact(env, row, userId, await linkSegment(env, { kind: "artifact", id })),
       versions: versions.map(serializeArtifactVersion),
     },
   });
@@ -235,7 +249,7 @@ export async function handlePatchArtifact(
       if (!sharing || Object.keys(body).some(key => !["sharing", "team_id", "project_id"].includes(key))) return json({ ok: false, error: "invalid request" }, 400);
       try {
         await setResourceSharing(env, { actorId: userId, resourceType: "artifact", resourceId: id, sharing, teamId: body.team_id, projectId: body.project_id });
-        return json({ ok: true, data: { artifact: serializeArtifact(env, (await getArtifactById(env, id))!, userId) } });
+        return json({ ok: true, data: { artifact: serializeArtifact(env, (await getArtifactById(env, id))!, userId, await linkSegment(env, { kind: "artifact", id }, false)) } });
       } catch (error) {
         if (error instanceof SharingError) return json({ ok: false, error: error.message }, error.status);
         throw error;
@@ -249,7 +263,7 @@ export async function handlePatchArtifact(
       designSystem: body.design_system,
     });
     if (!row) return json({ ok: false, error: "artifact not found" }, 404);
-    return json({ ok: true, data: { artifact: serializeArtifact(env, row, userId) } });
+    return json({ ok: true, data: { artifact: serializeArtifact(env, row, userId, await linkSegment(env, { kind: "artifact", id }, false)) } });
   } catch (err) {
     if (err instanceof ArtifactInputError) {
       return json({ ok: false, error: err.message }, 400);
@@ -289,7 +303,7 @@ export async function handleShareArtifact(
 
   if (row.team_id && row.sharing !== "shared") return json({ ok: false, error: "Publish to team before sharing this private artifact link." }, 409);
   if (row.team_id || row.visibility === "public" || editionWorkspaceSignInOnly(env)) {
-    return json({ ok: true, data: { url: artifactUrl(env, id), expires_at: null, requires_login: !!row.team_id || editionWorkspaceSignInOnly(env) } });
+    return json({ ok: true, data: { url: await artifactLink(env, id), expires_at: null, requires_login: !!row.team_id || editionWorkspaceSignInOnly(env) } });
   }
 
   const expiresAt = Date.now() + ONE_HOUR_MS;
@@ -297,7 +311,7 @@ export async function handleShareArtifact(
   return json({
     ok: true,
     data: {
-      url: `${artifactUrl(env, id)}?token=${token}&expires=${expiresAt}`,
+      url: `${await artifactLink(env, id)}?token=${token}&expires=${expiresAt}`,
       expires_at: Math.floor(expiresAt / 1000),
     },
   });
@@ -356,14 +370,14 @@ async function authorizeArtifactViewer(
   request: Request,
   env: Env,
   id: string
-): Promise<{ row: ArtifactRow; isOwner: boolean } | Response> {
+): Promise<{ row: ArtifactRow; isOwner: boolean; viewerId?: string | null; token?: { token: string; expires: string } } | Response> {
   const row = await getArtifactById(env, id);
   if (!row) return json({ ok: false, error: "artifact not found" }, 404);
 
   const callerUserId = await resolveCallerUserId(request, env);
   const isOwner = callerUserId !== null && callerUserId === row.user_id;
-  if (await canReadResource(env, callerUserId, row)) return { row, isOwner };
-  if (!row.team_id && row.visibility === "public" && (!editionWorkspaceSignInOnly(env) || callerUserId)) return { row, isOwner: false };
+  if (await canReadResource(env, callerUserId, row)) return { row, isOwner, viewerId: callerUserId };
+  if (!row.team_id && row.visibility === "public" && (!editionWorkspaceSignInOnly(env) || callerUserId)) return { row, isOwner: false, viewerId: callerUserId };
   if (row.team_id || editionWorkspaceSignInOnly(env)) {
     return callerUserId ? json({ ok: false, error: "artifact not found" }, 404) : unauthorized();
   }
@@ -378,13 +392,98 @@ async function authorizeArtifactViewer(
       !isNaN(expiresNum) &&
       (await verifyArtifactToken(id, expiresNum, token, env.DOC_SHARE_SECRET ?? env.API_KEY))
     ) {
-      return { row, isOwner: false };
+      return { row, isOwner: false, token: { token, expires } };
     }
   }
 
   // Same 404 for anonymous and foreign callers — no existence leak.
   if (!callerUserId) return unauthorized();
   return json({ ok: false, error: "artifact not found" }, 404);
+}
+
+// The comments page's interface labels, in English. Each is a stored catalog key.
+const COMMENT_PAGE_LABELS: Record<string, string> = {
+  comments: "Comments",
+  comment: "Comment",
+  reply: "Reply",
+  cancel: "Cancel",
+  resolve: "Resolve",
+  reopen: "Reopen",
+  resolved: "Resolved",
+  placeholder: "Add a comment… Use @work-email to mention.",
+  replyPlaceholder: "Reply… Use @work-email to mention.",
+  hint: "Press Comment and click anywhere on the page to pin a comment there, or select text to comment on a passage.",
+  placeHint: "Click anywhere on the page to pin a comment. Press Escape to cancel.",
+  wholePage: "Comment on the whole page…",
+  pinned: "Pinned to a spot on the page",
+  close: "Close",
+  openPin: "Open this comment",
+  clearQuote: "Remove the quoted passage",
+  showPassage: "Show this passage in the page",
+  passageMissing: "This passage is no longer in the page.",
+  empty: "No comments yet.",
+  noTeam: "Comments are available on team artifacts. Publish this artifact to a team to discuss it.",
+  readOnly: "You have read-only access to this team.",
+  teamMember: "Team member",
+  loadFailed: "Unable to load comments.",
+  saveFailed: "Unable to save the comment.",
+};
+
+function commentLabel(english: string, language: Parameters<ReaderLabelsFn>[1]): string {
+  const translate = editionReaderLabels();
+  return translate ? translate(english, language, {}) : english;
+}
+type ReaderLabelsFn = NonNullable<ReturnType<typeof editionReaderLabels>>;
+
+// GET /a/:id/comments[?v=N] — the artifact beside its comment panel. Signed-in readers only.
+export async function handleArtifactCommentsPage(request: Request, env: Env, id: string): Promise<Response> {
+  const url = new URL(request.url);
+  const authed = await authorizeArtifactViewer(request, env, id);
+  if (authed instanceof Response) return authed;
+  const { row, viewerId } = authed;
+  const pagePath = `/a/${encodeURIComponent(id)}`;
+  // A share-link or public reader has no team to comment in; the page itself is what they can see.
+  if (!viewerId) return Response.redirect(url.origin + appPath(env, pagePath) + url.search, 302);
+  const requested = parseInt(url.searchParams.get("v") || "", 10);
+  const version = Number.isInteger(requested) && requested >= 1 ? requested
+    : row.team_id || authed.isOwner ? row.current_version : row.shared_version ?? row.current_version;
+  const role = row.team_id ? (await getWorkspaceMembership(env, row.team_id, viewerId))?.role ?? null : null;
+  const language = pageLanguage(request, env);
+  const translate = editionReaderLabels();
+  const labels = Object.fromEntries(Object.entries(COMMENT_PAGE_LABELS).map(([name, english]) =>
+    [name, translate ? translate(english, language, {}) : english]));
+  labels.resolvedBy = translate ? translate("Resolved by {{value0}}", language, { value0: "{name}" }) : "Resolved by {name}";
+  const bridgeNonce = crypto.randomUUID();
+  const scriptNonce = crypto.randomUUID();
+  const frameQuery = new URLSearchParams({ v: String(version), comments: bridgeNonce });
+  const page = artifactCommentsPage({
+    title: row.title, favicon: row.favicon, language, scriptNonce, bridgeNonce,
+    frameSrc: url.origin + appPath(env, pagePath) + "?" + frameQuery.toString(),
+    apiUrl: appPath(env, "/api/comments"),
+    artifactId: id, teamId: row.team_id, canPost: canWriteWorkspace(role),
+    barHtml: documentBar({ base: basePath(env), docId: id, pagePath, returnPath: "/artifacts", returnLabel: "Artifacts",
+      language, signedIn: true, canShare: false, version }, translate),
+    barStyle: documentBarStyle(), labels,
+  });
+  return new Response(page, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": artifactFrameCsp(scriptNonce, url.origin, basePath(env)),
+      "Cache-Control": "private, no-store",
+      Vary: "Accept-Language",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+/** Append markup at the end of the body, or at the end of a fragment that has none. */
+async function appendToBody(html: string, markup: string): Promise<string> {
+  let done = false;
+  const rendered = await new HTMLRewriter()
+    .on("body", { element(element) { if (!done) { done = true; element.append(markup, { html: true }); } } })
+    .transform(new Response(html)).text();
+  return done ? rendered : rendered + markup;
 }
 
 // GET /a/:id[?v=N] — serve the wrapped page under the strict artifact CSP.
@@ -395,6 +494,10 @@ export async function handleServeArtifact(
 ): Promise<Response> {
   const url = new URL(request.url);
   const isEmbed = url.searchParams.get("embed") === "1";
+  const requestedReader = !isEmbed && url.searchParams.get("reader") === "1";
+  const browserNavigation = !isEmbed && !isAppSessionRequest(request);
+  let viewerId: string | null | undefined;
+  let shareToken: { token: string; expires: string } | undefined;
   let embedVersion: number | null = null;
   let embedNonce: string | null = null;
   let row: ArtifactRow;
@@ -459,6 +562,8 @@ export async function handleServeArtifact(
     if (authed instanceof Response) return authed;
     row = authed.row;
     isOwner = authed.isOwner;
+    viewerId = authed.viewerId;
+    shareToken = authed.token;
   }
 
   const vParam = url.searchParams.get("v");
@@ -487,7 +592,47 @@ export async function handleServeArtifact(
 
   // Server-backed runtime capabilities intentionally remain full-viewer only
   // in inline mode. Authored JavaScript and Mermaid continue to work.
-  const hasCapabilities = Boolean(row.capabilities) && !isEmbed;
+  const hasCapabilities = Boolean(row.capabilities) && !isEmbed && !requestedReader;
+
+  // An artifact that carries a platform attribute is shown inside the frame page, so its preferences
+  // and controls live outside the sandbox (docs/artifact-attributes.md).
+  // On its comments page the artifact is framed by that page and carries the comments bridge instead.
+  const commentsFrame = !isEmbed && !requestedReader ? commentsNonce(url.searchParams.get("comments")) : null;
+  const usesAttributes = !isEmbed && !requestedReader && !commentsFrame && contentUsesAttributes(content);
+  const framedNonce = usesAttributes ? frameNonce(url.searchParams.get("frame")) : null;
+  const framed = framedNonce !== null || commentsFrame !== null;
+
+  const language = pageLanguage(request, env);
+  const labels = editionReaderLabels();
+  const barInput: DocumentBarInput = {
+    base: basePath(env), docId: id, pagePath: `/a/${encodeURIComponent(id)}`,
+    returnPath: "/artifacts", returnLabel: "Artifacts", language, signedIn: !!viewerId, canShare: false,
+    version, token: shareToken,
+  };
+  if (usesAttributes && browserNavigation && !framed) {
+    // The frame page is a first-party page under its own nonce CSP. It returns before the transfer
+    // reservation: the framed request is the one that counts the artifact's bytes.
+    const scriptNonce = crypto.randomUUID();
+    const query: Record<string, string> = shareToken ? { token: shareToken.token, expires: shareToken.expires } : {};
+    const page = artifactFramePage({
+      base: basePath(env), origin: url.origin, artifactId: id, version, title: row.title, favicon: row.favicon,
+      language, scriptNonce, bridgeNonce: crypto.randomUUID(), query,
+      barHtml: documentBar({ ...barInput, comments: Boolean(row.team_id && viewerId) }, labels), barStyle: documentBarStyle(),
+      preferences: { defaults: defaultViewerPreferences(), frameNames: framePreferenceNames() },
+      storagePrefix: editionSlug(),
+    });
+    return new Response(page, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": artifactFrameCsp(scriptNonce, url.origin, basePath(env)),
+        "Cache-Control": "private, no-store",
+        Vary: "Accept-Language",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "X-Artifact-Version": String(version),
+      },
+    });
+  }
 
   // Declared design system → variable-override layer. Resolution is against
   // the OWNER's style stack (viewers may be anonymous share-link holders). A
@@ -505,7 +650,7 @@ export async function handleServeArtifact(
 
   const runtimeViewer = hasCapabilities ? await resolveCallerUserId(request, env) : null;
   const runtimeToken = runtimeViewer ? await issueArtifactRuntimeToken(env, id, runtimeViewer) : undefined;
-  const wrapped = wrapArtifactHtml({
+  let wrapped = wrapArtifactHtml({
     content,
     title: row.title,
     favicon: row.favicon,
@@ -525,7 +670,37 @@ export async function handleServeArtifact(
             parentOrigin: new URL(env.WORKER_URL).origin,
           }
         : undefined,
+    attributes: usesAttributes
+      ? { version, frame: framedNonce ? { nonce: framedNonce, parentOrigin: url.origin } : undefined }
+      : undefined,
   });
+
+  let contentSecurity = artifactCsp(
+    hasCapabilities,
+    isEmbed ? new URL(env.WORKER_URL).origin : framed ? url.origin : "'none'",
+    url.origin + basePath(env),
+    id,
+    framed
+  );
+  if (requestedReader) {
+    // Read the same authorized, pinned content without running its scripts or runtime capabilities.
+    const query = new URLSearchParams({ v: String(version) });
+    if (shareToken) { query.set("token", shareToken.token); query.set("expires", shareToken.expires); }
+    query.set("reader_lang", language);
+    const reader = await operatorReader({ rawHtml: content, base: basePath(env), language, title: row.title,
+      sourceUrl: `${appPath(env, `/a/${encodeURIComponent(id)}`)}?${query}`,
+      returnUrl: viewerId ? appPath(env, "/artifacts") : null, returnLabel: "Artifacts", createdAt: row.created_at }, labels);
+    wrapped = reader.html;
+    contentSecurity = reader.csp;
+  } else if (commentsFrame) {
+    const role = row.team_id && viewerId ? (await getWorkspaceMembership(env, row.team_id, viewerId))?.role ?? null : null;
+    wrapped = await appendToBody(wrapped, commentsBridgeBlock({
+      nonce: commentsFrame, parentOrigin: url.origin, canPost: canWriteWorkspace(role),
+      labels: { comment: commentLabel("Comment", language), open: commentLabel("Open this comment", language) },
+    }));
+  } else if (browserNavigation && !framed) {
+    wrapped = await addDocumentNavigation(wrapped, { ...barInput, comments: Boolean(row.team_id && viewerId) }, labels);
+  }
 
   const wrappedBytes = new TextEncoder().encode(wrapped).byteLength;
   try {
@@ -550,18 +725,14 @@ export async function handleServeArtifact(
       // The exact size, so an edition's transfer meter can count the download without reading the body.
       "Content-Length": String(wrappedBytes),
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": artifactCsp(
-        hasCapabilities,
-        isEmbed ? new URL(env.WORKER_URL).origin : "'none'",
-        url.origin + basePath(env),
-        id
-      ),
+      "Content-Security-Policy": contentSecurity,
+      Vary: "Accept-Language",
       "Referrer-Policy": "no-referrer",
       // Latest must stay fresh (artifacts update in place). A pinned version's
       // CONTENT is immutable, but the served page is not: the artifact-level
       // design_system (and the style it names) can change under it, so pinned
       // responses get a bounded max-age instead of a day.
-      "Cache-Control": hasCapabilities || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : isEmbed
+      "Cache-Control": framed || requestedReader || browserNavigation || hasCapabilities || row.team_id || editionWorkspaceSignInOnly(env) ? "private, no-store" : isEmbed
         ? "private, no-store"
         : isPinned
           ? isPublic
@@ -731,6 +902,18 @@ function runtimeScript(): string {
 `;
 }
 
+/** The attribute runtime, for GET /a/assets/attributes.js. */
+export function handleArtifactAttributesScript(): Response {
+  return new Response(attributesRuntimeScript(), {
+    headers: {
+      "Content-Type": "text/javascript",
+      "Access-Control-Allow-Origin": "*",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}
+
 export function handleArtifactRuntimeScript(): Response {
   return new Response(runtimeScript(), {
     headers: {
@@ -743,7 +926,7 @@ export function handleArtifactRuntimeScript(): Response {
 }
 
 /**
- * The three same-origin scripts, for GET /a/assets/mermaid.js, cuelume.js and runtime.js, or null for any other
+ * The four same-origin scripts, for GET /a/assets/mermaid.js, cuelume.js, runtime.js and attributes.js, or null for any other
  * request. Public share pages load them, so the Solo Worker and the apex Worker (for a name that no Solo
  * Worker owns) serve them with this one function.
  */
@@ -752,6 +935,7 @@ export async function artifactAssetResponse(request: Request, env: Env, path: st
   if (path === "/a/assets/mermaid.js") return await handleArtifactMermaid(request, env);
   if (path === "/a/assets/cuelume.js") return await handleCuelumeAsset(request, env);
   if (path === "/a/assets/runtime.js") return handleArtifactRuntimeScript();
+  if (path === "/a/assets/attributes.js") return handleArtifactAttributesScript();
   return null;
 }
 

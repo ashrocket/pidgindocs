@@ -1,12 +1,14 @@
-import { editionRecordMentions, editionResolveMentions, MentionRejected } from "../edition-hooks";
+import { editionRecordMentions, editionResolveMentions, MentionRejected, ProjectNameRejected } from "../edition-hooks";
 import { editionAccessError, editionBrand, editionMemberLimitMessage, editionSingleWorkspaceRefusal, editionTeamCreationError } from "../edition-hooks";
 import { json } from "../utils";
+import { editionAccessControlsUrl } from "../edition-hooks";
 import { resolveCallerUserId, unauthorized } from "../middleware";
 import {
   buildDecisionMemoMarkdown,
   canReadWorkspace,
   canWriteWorkspace,
   createComment,
+  setCommentStatus,
   createProject,
   createWorkspaceTag,
   createTeam,
@@ -24,7 +26,7 @@ import { WorkspaceAccessError, assertWorkspacePublishScope, getWorkspaceResource
 import { listDocuments, publishDocument } from "../documents";
 import { loadWorkspaceTeamViews } from "../workspace-overview";
 import { listWorkspaceBackups } from "../workspace-backup";
-import type { Env, WorkspaceResourceType } from "../types";
+import type { CommentAnchor, CommentPoint, Env, WorkspaceResourceType } from "../types";
 import { editionSlug, workspaceUserSessionId } from "../wire-names";
 
 const VALID_RESOURCE_TYPES: WorkspaceResourceType[] = ["message", "artifact", "document", "decision_memo"];
@@ -86,7 +88,7 @@ export async function handleListProjects(request: Request, env: Env): Promise<Re
 export async function handleCreateProject(request: Request, env: Env): Promise<Response> {
   const userId = await requireUser(request, env);
   if (!userId) return unauthorized();
-  let body: { team_id?: string; name?: string; slug?: string; description?: string | null };
+  let body: { team_id?: string; name?: string; slug?: string; description?: string | null; short_name?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -104,10 +106,12 @@ export async function handleCreateProject(request: Request, env: Env): Promise<R
       name,
       slug: parseString(body.slug) || undefined,
       description: body.description?.trim() || null,
+      shortName: parseString(body.short_name) || undefined,
     });
     if (!project) return json({ ok: false, error: "forbidden" }, 403);
     return json({ ok: true, data: { project } }, 201);
   } catch (error) {
+    if (error instanceof ProjectNameRejected) return json({ ok: false, error: error.message }, error.status);
     if (String(error).includes("UNIQUE constraint failed")) return json({ ok: false, error: "project already exists" }, 409);
     throw error;
   }
@@ -193,6 +197,7 @@ export async function handleCreateComment(request: Request, env: Env): Promise<R
     resource_id?: string;
     parent_id?: string | null;
     body?: string;
+    anchor?: { quote?: unknown; prefix?: unknown; suffix?: unknown; point?: unknown } | null;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -224,6 +229,7 @@ export async function handleCreateComment(request: Request, env: Env): Promise<R
       resourceId,
       body: text,
       parentId: parseString(body.parent_id),
+      anchor: parseAnchor(body.anchor),
     });
   } catch (error) {
     if (error instanceof MentionRejected) return json({ ok: false, error: error.message }, 400);
@@ -231,6 +237,36 @@ export async function handleCreateComment(request: Request, env: Env): Promise<R
   }
   if (!comment) return json({ ok: false, error: "forbidden" }, 403);
   return json({ ok: true, data: { comment } }, 201);
+}
+
+// createComment checks the anchor's shape and limits.
+function parseAnchor(value: { quote?: unknown; prefix?: unknown; suffix?: unknown; point?: unknown } | null | undefined): CommentAnchor | null {
+  if (!value || typeof value !== "object") return null;
+  const text = (field: unknown) => (typeof field === "string" ? field : null);
+  const point = value.point && typeof value.point === "object" ? value.point as CommentPoint : null;
+  return { quote: text(value.quote), prefix: text(value.prefix), suffix: text(value.suffix), point };
+}
+
+// POST /api/comments/:id/status {status: "open" | "resolved"}: resolve or reopen a thread.
+export async function handleSetCommentStatus(request: Request, env: Env, commentId: string): Promise<Response> {
+  const userId = await requireUser(request, env);
+  if (!userId) return unauthorized();
+  let body: { status?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return json({ ok: false, error: "invalid JSON body" }, 400);
+  }
+  if (body.status !== "open" && body.status !== "resolved") {
+    return json({ ok: false, error: 'status must be "open" or "resolved"' }, 400);
+  }
+  const team = await env.DB.prepare("SELECT team_id FROM resource_comments WHERE id = ?").bind(commentId).first<{ team_id: string }>();
+  if (!team) return json({ ok: false, error: "not found" }, 404);
+  const denied = await editionAccessError(env, { teamId: team.team_id });
+  if (denied) return json({ ok: false, error: denied }, 403);
+  const comment = await setCommentStatus(env, { userId, commentId, status: body.status });
+  if (!comment) return json({ ok: false, error: "not found" }, 404);
+  return json({ ok: true, data: { comment } });
 }
 
 export async function handleListDecisionMemos(request: Request, env: Env): Promise<Response> {
@@ -422,7 +458,10 @@ export async function handleSetResourceSharing(request: Request, env: Env): Prom
       teamId: parseString(body.team_id), projectId: parseString(body.project_id) });
     return json({ ok: true, data: result });
   } catch (err) {
-    if (err instanceof SharingError) return json({ ok: false, error: err.message }, err.status);
+    if (err instanceof SharingError) {
+      const accessControlsUrl = err.accessControls ? editionAccessControlsUrl(env) : null;
+      return json({ ok: false, error: err.message, ...(accessControlsUrl ? { access_controls_url: accessControlsUrl } : {}) }, err.status);
+    }
     throw err;
   }
 }

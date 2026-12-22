@@ -19,14 +19,26 @@ interface APNsPayload {
   projectId?: string;
   inboxItemId?: string;
   type?: string;
+  /** The deployment that sent the push (WORKER_URL), so an app signed in to several opens the right one. */
+  deployment?: string;
+}
+
+/** WORKER_URL without a trailing slash. A deployment under a base path carries it in WORKER_URL. */
+export function pushDeployment(env: Pick<Env, "WORKER_URL">): string | undefined {
+  const value = (env.WORKER_URL ?? "").trim().replace(/\/+$/, "");
+  return value || undefined;
 }
 
 export function buildAPNsPayload(
   title: string,
   body: string,
   messageId: string,
-  type: string
+  type: string,
+  deployment?: string
 ): APNsPayload {
+  const from = deployment ? { deployment } : {};
+  // Every push is mutable, so an app's notification service extension can add
+  // to it before it shows; an app without one shows it unchanged.
   const isQuestion = type === "question";
   // Documents wake the app in the background (content-available) so it can
   // pull the doc into its local cache before the user even taps.
@@ -43,9 +55,11 @@ export function buildAPNsPayload(
         badge: 1,
         sound: PIDGIN_NOTIFICATION_SOUND,
         category: "CHAT_MESSAGE",
+        "mutable-content": 1,
       },
       conversationId: messageId,
       type,
+      ...from,
     };
   }
   // Agent board pushes carry a PROJECT id. The shipped Apple clients open any
@@ -58,9 +72,11 @@ export function buildAPNsPayload(
         alert: { title, body },
         badge: 1,
         sound: PIDGIN_NOTIFICATION_SOUND,
+        "mutable-content": 1,
       },
       projectId: messageId,
       type,
+      ...from,
     };
   }
   // Inbox items (team events) carry an inbox item id, which is not a message
@@ -72,9 +88,11 @@ export function buildAPNsPayload(
         alert: { title, body },
         badge: 1,
         sound: PIDGIN_NOTIFICATION_SOUND,
+        "mutable-content": 1,
       },
       inboxItemId: messageId,
       type,
+      ...from,
     };
   }
   return {
@@ -82,12 +100,14 @@ export function buildAPNsPayload(
       alert: { title, body },
       badge: 1,
       sound: PIDGIN_NOTIFICATION_SOUND,
-      ...(isQuestion ? { category: "QUESTION_REPLY", "mutable-content": 1 } : {}),
+      "mutable-content": 1,
+      ...(isQuestion ? { category: "QUESTION_REPLY" } : {}),
       ...(isDocument ? { "content-available": 1 } : {}),
     },
     messageId,
     msg_id: messageId,
     type,
+    ...from,
   };
 }
 
@@ -121,7 +141,7 @@ export async function sendPushNotification(
   if (result.results.length === 0) return;
 
   const jwt = await signAPNsJWT(env);
-  const payload = buildAPNsPayload(title, body, messageId, type);
+  const payload = buildAPNsPayload(title, body, messageId, type, pushDeployment(env));
 
   const promises = result.results.map(async (row) => {
     const deviceToken = row.token;

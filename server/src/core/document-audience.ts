@@ -5,10 +5,17 @@ export class DocumentAudienceError extends Error { constructor(message:string,pu
 export type Audience = 'private'|'team'|'role';
 export type Preference = {audience:Audience;role_id:string|null;revision:number};
 export type DocumentAudienceInput = {documentId:string;teamId:string;userId:string;docSlug?:string|null};
+export type ArtifactAudienceInput = {artifactId:string;teamId:string;userId:string};
 type Hook = {
  options(env:Env,teamId:string):Promise<{id:string;name:string;kind:string}[]>;
  statements(env:Env,input:DocumentAudienceInput,preference:Preference,boardProjectId?:string):Promise<D1PreparedStatement[]>;
+ /** Optional: applies a saved audience to one page. Installers without it leave pages unchanged. */
+ artifactStatements?(env:Env,input:ArtifactAudienceInput,preference:Preference):Promise<D1PreparedStatement[]>;
 };
+/** Opaque cursors: "a:" + page id for the artifact pass, "d:" + resource key for documents.
+ * A bare value is a legacy document cursor from before the prefixes. */
+const ARTIFACT_CURSOR='a:';
+const DOCUMENT_CURSOR='d:';
 let hook:Hook|undefined;
 export function installDocumentAudienceHook(value:Hook){hook=value;}
 const active = `EXISTS(SELECT 1 FROM team_memberships m JOIN users u ON u.id=m.user_id WHERE m.team_id=? AND m.user_id=? AND u.status='active' AND m.role IN ('owner','admin','member'))`;
@@ -77,9 +84,15 @@ export async function applyDocumentAudience(env:Env,input:{teamId:string;userId:
  await assertTenantWritable(env);
  const {preference}=await getDocumentAudience(env,input.teamId,input.userId);
  if(preference.revision!==input.expectedRevision)throw new DocumentAudienceError('Settings changed; refresh before applying',409);
- // Private affects future documents only. Applying never revokes existing grants.
- const candidates=(await env.DB.prepare("SELECT MIN(id) AS id,COALESCE(doc_slug,id) AS resource_key FROM messages WHERE team_id=? AND user_id=? AND type='document' AND COALESCE(doc_slug,id)>? GROUP BY COALESCE(doc_slug,id) ORDER BY resource_key LIMIT 51").bind(input.teamId,input.userId,input.cursor??'').all<{id:string;resource_key:string}>()).results;
+ const artifactPass=await artifactPassEnabled(env,input.teamId);
  const personal=Number((await env.DB.prepare("SELECT COUNT(DISTINCT COALESCE(doc_slug,id)) AS n FROM messages WHERE team_id IS NULL AND user_id=? AND type='document'").bind(input.userId).first<{n:number}>())?.n??0);
+ const cursor=input.cursor??'';
+ if(cursor.startsWith(ARTIFACT_CURSOR)){
+  return {...await applyArtifactPage(env,input,preference,artifactPass,cursor.slice(ARTIFACT_CURSOR.length)),personal};
+ }
+ const afterKey=cursor.startsWith(DOCUMENT_CURSOR)?cursor.slice(DOCUMENT_CURSOR.length):cursor;
+ // Private affects future documents only. Applying never revokes existing grants.
+ const candidates=(await env.DB.prepare("SELECT MIN(id) AS id,COALESCE(doc_slug,id) AS resource_key FROM messages WHERE team_id=? AND user_id=? AND type='document' AND COALESCE(doc_slug,id)>? GROUP BY COALESCE(doc_slug,id) ORDER BY resource_key LIMIT 51").bind(input.teamId,input.userId,afterKey).all<{id:string;resource_key:string}>()).results;
  let applied=0,skipped=0;
  for(const row of candidates.slice(0,50)){
   if(preference.audience==='private'){skipped++;continue;}
@@ -88,5 +101,29 @@ export async function applyDocumentAudience(env:Env,input:{teamId:string;userId:
   const result=await env.DB.batch(statements);
   if(result[0].meta.changes)applied++;else skipped++;
  }
- return {applied,skipped,personal,next_cursor:candidates.length>50?candidates[49].resource_key:null};
+ const next_cursor=candidates.length>50?DOCUMENT_CURSOR+candidates[49].resource_key:artifactPass?ARTIFACT_CURSOR:null;
+ return {applied,skipped,personal,next_cursor};
+}
+/** Statements that apply a saved team or role audience to one page of a governed team. Never revokes. */
+export async function artifactDefaultStatements(env:Env,input:ArtifactAudienceInput,savedPreference?:Preference):Promise<D1PreparedStatement[]>{
+ if(!contentPolicy().documentDefaultsEnabled)return [];
+ const preference=savedPreference ?? await env.DB.prepare('SELECT audience,role_id,revision FROM document_audience_preferences WHERE team_id=? AND user_id=?').bind(input.teamId,input.userId).first<Preference>();
+ if(!preference || (preference.audience!=='team' && preference.audience!=='role'))return [];
+ if(!await restrictedContentTeams(env,input.teamId))return [];
+ return hook?.artifactStatements ? hook.artifactStatements(env,input,preference) : [];
+}
+async function artifactPassEnabled(env:Env,teamId:string):Promise<boolean>{
+ return Boolean(hook?.artifactStatements) && await restrictedContentTeams(env,teamId);
+}
+async function applyArtifactPage(env:Env,input:{teamId:string;userId:string},preference:Preference,enabled:boolean,afterId:string){
+ if(!enabled)return {applied:0,skipped:0,next_cursor:null};
+ const rows=(await env.DB.prepare("SELECT id FROM artifacts WHERE team_id=? AND user_id=? AND role='page' AND id>? ORDER BY id LIMIT 51").bind(input.teamId,input.userId,afterId).all<{id:string}>()).results;
+ let applied=0,skipped=0;
+ for(const row of rows.slice(0,50)){
+  const statements=await artifactDefaultStatements(env,{artifactId:row.id,teamId:input.teamId,userId:input.userId},preference);
+  if(!statements.length){skipped++;continue;}
+  const result=await env.DB.batch(statements);
+  if(result[0].meta.changes)applied++;else skipped++;
+ }
+ return {applied,skipped,next_cursor:rows.length>50?ARTIFACT_CURSOR+rows[49].id:null};
 }

@@ -8,7 +8,7 @@ import { editionLoginPage } from "../edition-hooks";
 import { oauthConsentHtml } from "../web/oauth-consent";
 import { claimLegacyRefreshToken, currentTokenUser, oauthBindingActive, verifyOAuthAccessToken, type OAuthTokenRecord } from "../oauth-tokens";
 export { verifyOAuthAccessToken } from "../oauth-tokens";
-import { createSelfAgentIdentity, listOwnAgentIdentities, SELF_MINTED_AGENT_LIMIT, AgentSelfServiceError, AgentQuotaError } from "../agent-self-service";
+import { createSelfAgentIdentity, listOwnAgentIdentities, SELF_MINTED_SIGNIN_AGENT_LIMIT, AgentSelfServiceError, AgentQuotaError } from "../agent-self-service";
 import { canWriteWorkspace, listTeams } from "../workspace";
 import { checkRateLimit } from "../ratelimit";
 
@@ -142,7 +142,7 @@ async function agentConsentSection(env: Env, userId: string, client: OAuthClient
   const groups = await Promise.all(teams.map(async team => {
     const agents = (await listOwnAgentIdentities(env, { userId, teamId: team.id })).filter(a => a.status === "active");
     const reuse = agents.find(a => a.signin_connected && a.name === name);
-    const canCreate = canWriteWorkspace(team.role) && agents.filter(a => a.self_minted).length < SELF_MINTED_AGENT_LIMIT;
+    const canCreate = canWriteWorkspace(team.role) && agents.filter(a => a.self_minted && a.keys.length === 0).length < SELF_MINTED_SIGNIN_AGENT_LIMIT;
     // Never silently bind a different app to an unrelated identity when the quota is full.
     const choice = canWriteWorkspace(team.role) ? reuse?.id ?? (canCreate ? "new" : "none") : "none";
     const options = [

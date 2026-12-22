@@ -1,4 +1,5 @@
 import { updateMessagePriority } from "../messages/priority";
+import { loadA2uiResponse } from "../a2ui/store";
 import { runGovernedContentCleanup } from "../governed-content-cleanup";
 import { assertWorkspacePublishScope, canReadResource, messageReadSql, messageEditSql, loadTeamMessageForState, setTeamMessageState, applyTeamMessageState, resolveSharingTeam } from "../workspace-access";
 import { DocumentAudienceError, resolveDocumentDefaultTeam } from "../document-audience";
@@ -25,10 +26,12 @@ import {
   createMessage,
   foldStatus,
   loadMessageBlocks,
+  apiMessageBlock,
   MessageBlockInputError,
   type FoldStatusInput,
   type SerializedMessageBlock,
 } from "../messages/store";
+import { linkSegment } from "../short-links";
 import { editionAccountLimits, UsageRefused, releaseEditionUsage, reserveEditionUsage, editionAccountActiveSql } from "../edition-hooks";
 import { applyLibraryQuery, loadEnabledLibraryPlacements } from "../library/query";
 
@@ -141,8 +144,8 @@ function serializeMessage(
     dismiss_action: row.dismiss_action ?? null,
     expires_at: row.expires_at ? toUnixSeconds(row.expires_at) : null,
     pinned: row.pinned === 1 || row.pinned === true,
-    blocks,
-    visual_count: blocks.filter((block) => block.type === "artifact").length,
+    blocks: blocks.map(apiMessageBlock),
+    visual_count: blocks.filter((block) => block.type !== "markdown").length,
     instance: {
       model: row.instance_model,
       session_id: row.instance_session_id,
@@ -539,7 +542,7 @@ export async function handlePostMessage(
   const documentFields = payload.type === "document" ? {
     doc_slug: payload.slug || id,
     doc_version: 1,
-    url: `${env.WORKER_URL || new URL(request.url).origin}/${interactive ? "idoc" : "docs"}/${id}`,
+    url: `${env.WORKER_URL || new URL(request.url).origin}/${interactive ? "idoc" : "docs"}/${await linkSegment(env, { kind: "document", id })}`,
   } : {};
   return json({ ok: true, data: { id, type: payload.type, ...documentFields,
     ...(created.readAccess ? { read_access: created.readAccess } : {}) } }, 201);
@@ -1245,12 +1248,14 @@ export async function handleGetReplies(
     await deferOrAwait(ctx, stamp);
   }
 
+  const a2ui = message.reply !== null ? await loadA2uiResponse(env, messageId) : null;
   return json({
     ok: true,
     data: {
       replied: message.reply !== null,
       reply: message.reply,
       replied_at: message.replied_at,
+      ...(a2ui ?? {}),
       // Which credential sent the reply (see CallerCredential in middleware.ts):
       // "app_session" (the edition's apps, the only value that shows a signed-in
       // person replied), "web_cookie" (the request carried the web inbox

@@ -1,6 +1,10 @@
 import { updateMessagePriority } from "../messages/priority";
+import { loadA2uiResponse } from "../a2ui/store";
+import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
-import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
+import { editionUiResources } from "../edition-hooks";
+import { listedAnnotations } from "../mcp-annotations";
+import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { editionMcpWriteRefusal, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
 import { clientToolName, clientToolText, productSchemaText, sourceToolName } from "../wire-names";
 import { chatOpenedText, mcpInstructions } from "../mcp-text";
@@ -8,6 +12,9 @@ import { setResourceSharing } from "../workspace";
 import type { Env, MessageBlockInput } from "../types";
 import { type Sharing, canReadResource, messageReadSql, applyTeamMessageState, loadTeamMessageForState, setTeamMessageState } from "../workspace-access";
 import { resolveApiKeyUser } from "../middleware";
+import { reportText } from "../design-check/report";
+import { runDesignCheck } from "../design-check/run";
+import { DesignCheckError } from "../design-check/types";
 import {
   DocumentConflictError,
   DocumentVersionError,
@@ -25,7 +32,7 @@ import { buildShareDocData } from "./docs";
 import {
   ArtifactConflictError,
   ArtifactInputError,
-  artifactUrl,
+  artifactLink,
   deleteArtifact,
   getArtifactById,
   listArtifactVersions,
@@ -52,6 +59,7 @@ import {
   canReadWorkspace,
   canWriteWorkspace,
   createComment,
+  setCommentStatus,
   createProject,
   createTeam,
   getProjectById,
@@ -82,6 +90,7 @@ import type { DocumentFormat } from "../audio/text";
 import { agentBoardTools, AGENT_ONLY_BOARD_TOOLS, callAgentBoardTool, HELP_TOOL_NAME } from "./mcp-agent-board";
 import { callEventTool, eventToolsFor, isEventTool } from "../events/mcp-tools";
 import { appHref } from "../base-path";
+import { linkSegment, linkSegments, resolveItemArgs, segmentKey } from "../short-links";
 
 type JsonRpcId = string | number | null;
 
@@ -106,6 +115,9 @@ interface McpTool {
 const SERVER_VERSION = "2.0.0";
 
 const SUPPORTED_PROTOCOL_VERSION = "2025-06-18";
+
+/** The MCP Apps resource type (modelcontextprotocol ext-apps RESOURCE_MIME_TYPE). */
+const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 
 const VALID_WORKSPACE_RESOURCE_TYPES = new Set(["message", "artifact", "document", "decision_memo"]);
 
@@ -186,6 +198,7 @@ const TOOLS: McpTool[] = [
         name: { type: "string", minLength: 1 },
         slug: { type: "string" },
         description: { type: "string" },
+        short_name: { type: "string", description: "Optional short name for /prj/<name>/: up to 6 letters or digits. Defaults to the project's initials." },
       },
       required: ["team_id", "name"],
       additionalProperties: false,
@@ -194,7 +207,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_comments",
     description:
-      "List shared comments for a team, optionally narrowed to a specific resource.",
+      "List shared comments for a team, optionally narrowed to a specific resource. A comment with a parent_id is a reply. A top-level comment carries status (open or resolved) and, when it is about a passage, anchor_quote with anchor_prefix and anchor_suffix.",
     inputSchema: {
       type: "object",
       properties: {
@@ -209,7 +222,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_create_comment",
     description:
-      "Create a shared comment on a message, artifact, document, or decision memo inside a team.",
+      "Create a shared comment on a message, artifact, document, or decision memo inside a team. To reply, pass parent_id: the id of a top-level comment (replies are one level deep). To comment on a passage of an artifact, pass anchor.quote: the exact text as it appears in the page, with up to 32 characters before it (anchor.prefix) and after it (anchor.suffix) when the text appears more than once.",
     inputSchema: {
       type: "object",
       properties: {
@@ -217,10 +230,35 @@ const TOOLS: McpTool[] = [
         project_id: { type: "string" },
         resource_type: { type: "string", enum: ["message", "artifact", "document", "decision_memo"] },
         resource_id: { type: "string", minLength: 1 },
-        parent_id: { type: "string" },
+        parent_id: { type: "string", description: "A top-level comment to reply to." },
         body: { type: "string", minLength: 1 },
+        anchor: {
+          type: "object",
+          description: "The passage a top-level comment is about. Leave it out for the whole page.",
+          properties: {
+            quote: { type: "string", minLength: 1, maxLength: 1000 },
+            prefix: { type: "string", maxLength: 64 },
+            suffix: { type: "string", maxLength: 64 },
+          },
+          required: ["quote"],
+          additionalProperties: false,
+        },
       },
       required: ["team_id", "resource_type", "resource_id", "body"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "pidgin_resolve_comment",
+    description:
+      "Resolve a comment thread when its point is addressed, or reopen it. Pass the id of the top-level comment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        comment_id: { type: "string", minLength: 1 },
+        status: { type: "string", enum: ["resolved", "open"] },
+      },
+      required: ["comment_id", "status"],
       additionalProperties: false,
     },
   },
@@ -541,7 +579,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_reply",
     description:
-      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
+      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. When the person answered through an A2UI form, a2ui_action holds the A2UI v1.0 action message (and a2ui_data_model the form values, if the surface set sendDataModel). replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
     inputSchema: {
       type: "object",
       properties: {
@@ -703,7 +741,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_send_message",
     description:
-      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility.",
+      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility. To ask for structured input (a form, a choice, a confirmation), send type='question' with an 'a2ui' block: A2UI v1.0 messages (createSurface, then updateComponents and updateDataModel) for one surface using the basic catalog's Text, Row, Column, List, Card, Divider, Button, TextField, CheckBox, ChoicePicker, DateTimeInput and Slider. The page draws it natively; when the person presses a button with an event action, pidgin_get_reply returns the A2UI action message as a2ui_action (and a2ui_data_model when createSurface.sendDataModel is true).",
     inputSchema: {
       type: "object",
       properties: {
@@ -722,7 +760,7 @@ const TOOLS: McpTool[] = [
           type: "array",
           minItems: 1,
           maxItems: 20,
-          description: "Ordered Markdown and artifact blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
+          description: "Ordered Markdown, artifact and A2UI form blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
           items: {
             oneOf: [
               {
@@ -749,6 +787,22 @@ const TOOLS: McpTool[] = [
                 required: ["type", "artifact_id", "summary"],
                 additionalProperties: false,
               },
+              {
+                type: "object",
+                properties: {
+                  type: { type: "string", const: "a2ui" },
+                  messages: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 20,
+                    description: "A2UI v1.0 messages for one surface, each with \"version\": \"1.0\". The first is createSurface; a component with id \"root\" is required.",
+                    items: { type: "object" },
+                  },
+                  summary: { type: "string", minLength: 1, maxLength: 2000, description: "What the form asks, for clients that cannot draw it." },
+                },
+                required: ["type", "messages", "summary"],
+                additionalProperties: false,
+              },
             ],
           },
         },
@@ -773,6 +827,15 @@ const TOOLS: McpTool[] = [
       required: ["name"],
       additionalProperties: false,
     },
+  },
+  {
+    name: "pidgin_design_check",
+    description:
+      "Check a web page, a GitHub pull request or a GitHub repository against a design system. The check runs inside this deployment: first a token-membership check (ADSF: every colour and font must be a design system token), then a Workers AI review of the design system's written rules. Returns a verdict (pass, warn or fail), a score from 0 to 100, and findings with the nearest token for each off-system value. A page is rendered in a headless browser when the deployment has one; otherwise its HTML and CSS are read.",
+    inputSchema: { type: "object", properties: {
+      subject: { type: "string", description: "What to check: an https page address, a GitHub pull request address (https://github.com/owner/repo/pull/123) or a GitHub repository address. Private repositories need the deployment's GitHub token." },
+      design_system: { type: "string", description: "The design system: an https address (a design system site, a CSS file, an ADSF or DTCG token JSON file, or a GitHub repository), or the name of a stored design system from pidgin_list_design_systems. Leave it out to use the deployment's default." },
+    }, required: ["subject"], additionalProperties: false },
   },
   {
     name: "pidgin_put_design_system",
@@ -926,6 +989,15 @@ function requireString(
   return value.trim();
 }
 
+/** A comment anchor from tool arguments, or null when there is none. */
+function anchorArgument(value: unknown): { quote: string; prefix: string | null; suffix: string | null } | null {
+  if (!value || typeof value !== "object") return null;
+  const anchor = value as Record<string, unknown>;
+  if (typeof anchor.quote !== "string") return null;
+  const text = (field: unknown) => (typeof field === "string" ? field : null);
+  return { quote: anchor.quote, prefix: text(anchor.prefix), suffix: text(anchor.suffix) };
+}
+
 function optionalString(params: Record<string, unknown>, key: string): string | undefined {
   const value = params[key];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -964,6 +1036,16 @@ function replySender(repliedVia: string | null): string {
       return "Reply posted with an API key (may be an agent)";
     default:
       return "Reply received (sender not recorded)";
+  }
+}
+
+/** The host of the request that reached this deployment, so a design check never fetches it. */
+function ownHostList(requestUrl: string | undefined): string[] {
+  if (!requestUrl) return [];
+  try {
+    return [new URL(requestUrl).hostname];
+  } catch {
+    return [];
   }
 }
 
@@ -1069,13 +1151,20 @@ async function callTool(
       if (name instanceof Response) {
         return toolResult("Invalid project name.", { error: '"name" must be a non-empty string' }, true);
       }
-      const project = await createProject(env, {
-        teamId,
-        userId,
-        name,
-        slug: optionalString(args, "slug") || undefined,
-        description: optionalString(args, "description"),
-      });
+      let project;
+      try {
+        project = await createProject(env, {
+          teamId,
+          userId,
+          name,
+          slug: optionalString(args, "slug") || undefined,
+          description: optionalString(args, "description"),
+          shortName: optionalString(args, "short_name") || undefined,
+        });
+      } catch (error) {
+        if (error instanceof ProjectNameRejected) return toolResult("Invalid short name.", { error: error.message }, true);
+        throw error;
+      }
       if (!project) {
         return toolResult("Forbidden.", { error: "forbidden" }, true);
       }
@@ -1148,6 +1237,7 @@ async function callTool(
           resourceId,
           body,
           parentId: optionalString(args, "parent_id") || null,
+          anchor: anchorArgument(args.anchor),
         });
       } catch (error) {
         if (error instanceof MentionRejected) return toolResult(error.message, { error: error.message }, true);
@@ -1157,6 +1247,20 @@ async function callTool(
         return toolResult("Forbidden.", { error: "forbidden" }, true);
       }
       return toolResult(`Created comment ${comment.id}.`, { comment });
+    }
+
+    case "pidgin_resolve_comment": {
+      const commentId = requireString(args, "comment_id", null);
+      if (commentId instanceof Response) {
+        return toolResult("Invalid comment id.", { error: '"comment_id" must be a non-empty string' }, true);
+      }
+      const status = args.status;
+      if (status !== "resolved" && status !== "open") {
+        return toolResult("Invalid status.", { error: '"status" must be "resolved" or "open"' }, true);
+      }
+      const comment = await setCommentStatus(env, { userId, commentId, status });
+      if (!comment) return toolResult("Comment not found.", { error: "not found" }, true);
+      return toolResult(`${status === "resolved" ? "Resolved" : "Reopened"} comment ${comment.id}.`, { comment });
     }
 
     case "pidgin_list_decision_memos": {
@@ -1475,11 +1579,13 @@ async function callTool(
           else await push;
         }
 
+        const segment = await linkSegment(env, { kind: "artifact", id: result.artifact.id });
+        const link = await artifactLink(env, result.artifact.id);
         return toolResult(
-          `${result.created ? "Published" : "Updated"} artifact "${result.artifact.title}" (v${result.version}): ${artifactUrl(env, result.artifact.id)}`,
+          `${result.created ? "Published" : "Updated"} artifact "${result.artifact.title}" (v${result.version}): ${link}`,
           {
-            artifact: serializeArtifact(env, result.artifact),
-            url: artifactUrl(env, result.artifact.id),
+            artifact: serializeArtifact(env, result.artifact, undefined, segment),
+            url: link,
             version: result.version,
             created: result.created,
           }
@@ -1514,8 +1620,9 @@ async function callTool(
         role:
           roleArg === "page" || roleArg === "widget" || roleArg === "all" ? roleArg : "page",
       });
+      const segments = await linkSegments(env, page.artifacts.map((a) => ({ kind: "artifact" as const, id: a.id })));
       return toolResult(`Returned ${page.artifacts.length} artifact(s).`, {
-        artifacts: page.artifacts.map((a) => serializeArtifact(env, a)),
+        artifacts: page.artifacts.map((a) => serializeArtifact(env, a, undefined, segments.get(segmentKey("artifact", a.id)))),
         next_cursor: page.nextCursor,
         has_more: page.hasMore,
       });
@@ -1533,7 +1640,7 @@ async function callTool(
       const versions = await listArtifactVersions(env, idArg);
       return toolResult(`Loaded artifact "${row.title}" (v${row.current_version}).`, {
         found: true,
-        artifact: serializeArtifact(env, row),
+        artifact: serializeArtifact(env, row, undefined, await linkSegment(env, { kind: "artifact", id: idArg })),
         versions: versions.map(serializeArtifactVersion),
       });
     }
@@ -1548,21 +1655,22 @@ async function callTool(
         return toolResult(`Artifact ${idArg} was not found.`, { id: idArg, found: false }, true);
       }
       if (row.team_id && row.sharing !== "shared") return toolResult("Publish to team before sharing this private artifact link.", { id: idArg, sharing: "private" }, true);
+      const link = await artifactLink(env, idArg);
       if (row.team_id || editionWorkspaceSignInOnly(env)) {
-        return toolResult(`Shared workspace artifact: ${artifactUrl(env, idArg)}`, {
-          url: artifactUrl(env, idArg), expires_at: null, requires_login: true,
+        return toolResult(`Shared workspace artifact: ${link}`, {
+          url: link, expires_at: null, requires_login: true,
         });
       }
       if (row.visibility === "public") {
-        return toolResult(`Artifact is public: ${artifactUrl(env, idArg)}`, {
-          url: artifactUrl(env, idArg),
+        return toolResult(`Artifact is public: ${link}`, {
+          url: link,
           expires_at: null,
         });
       }
       const expiresAt = Date.now() + 60 * 60 * 1000;
       const token = await signArtifactToken(idArg, expiresAt, env.DOC_SHARE_SECRET ?? env.API_KEY);
       return toolResult(`Generated a one-hour share link for "${row.title}".`, {
-        url: `${artifactUrl(env, idArg)}?token=${token}&expires=${expiresAt}`,
+        url: `${link}?token=${token}&expires=${expiresAt}`,
         expires_at: Math.floor(expiresAt / 1000),
       });
     }
@@ -1724,11 +1832,12 @@ async function callTool(
         return toolResult(`Message ${idArg} not found.`, { id: idArg, found: false }, true);
       }
 
+      const a2ui = row.reply !== null ? await loadA2uiResponse(env, row.id) : null;
       // Many MCP clients read only this text, so it names the credential the
       // way replied_via does instead of implying the person replied.
       return toolResult(
         row.reply
-          ? `${replySender(row.replied_via)}: "${row.reply}"`
+          ? `${replySender(row.replied_via)}: "${row.reply}"${a2ui ? `\nA2UI action: ${JSON.stringify(a2ui.a2ui_action)}` : ""}`
           : `No reply yet for "${row.title}".`,
         {
           id: row.id,
@@ -1738,6 +1847,7 @@ async function callTool(
           reply: row.reply,
           replied_at: row.replied_at,
           replied_via: row.replied_via ?? null,
+          ...(a2ui ?? {}),
         }
       );
     }
@@ -2112,7 +2222,7 @@ async function callTool(
             priority,
             project,
             body: created.body,
-            visual_count: created.blocks.filter((block) => block.type === "artifact").length,
+            visual_count: created.blocks.filter((block) => block.type !== "markdown").length,
           },
         }
       );
@@ -2144,6 +2254,21 @@ async function callTool(
           css: system.css,
         },
       });
+    }
+
+    case "pidgin_design_check": {
+      const subject = requireString(args, "subject", null);
+      if (subject instanceof Response) {
+        return toolResult("Invalid subject.", { error: '"subject" must be a non-empty string' }, true);
+      }
+      const designSystem = optionalString(args, "design_system") ?? "";
+      try {
+        const report = await runDesignCheck(env, userId, { designSystem, subject }, { extraBlockedHosts: ownHostList(requestUrl) }, ctx);
+        return toolResult(reportText(report), { report });
+      } catch (error) {
+        if (error instanceof DesignCheckError) return toolResult(error.message, { error: error.code }, true);
+        throw error;
+      }
     }
 
     case "pidgin_put_design_system": {
@@ -2475,6 +2600,9 @@ export async function handleMcp(
           tools: {
             listChanged: false,
           },
+          resources: {
+            listChanged: false,
+          },
         },
         serverInfo: { name: editionWireFormat().mcpServerName, version: SERVER_VERSION },
         instructions: mcpInstructions(Boolean(authedAgent), Boolean(authedUser)),
@@ -2488,9 +2616,30 @@ export async function handleMcp(
 
     case "tools/list":
       return jsonRpcResult(id, { tools: [...(agentAttempt ? agentBoardTools() : authedAgent ? [...agentBoardTools(), ...TOOLS] : [...agentBoardTools(), ...TOOLS].filter((tool) => !AGENT_ONLY_BOARD_TOOLS.has(tool.name))),
-        ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env)]
+        ...ASSIGNMENT_TOOLS, ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env, agentAttempt ? "agent" : "person")]
         // The help tool is not offered on the public site, where the help API is not served either.
-        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema) })) });
+        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema), annotations: listedAnnotations(tool) })) });
+
+    // MCP Apps UI resources (ui://...) that some edition tools render in; see EditionUiResource.
+    case "resources/list":
+      return jsonRpcResult(id, { resources: editionUiResources(env).map(resource => ({
+        uri: resource.uri, name: resource.name, description: resource.description, mimeType: MCP_APP_MIME_TYPE,
+      })) });
+
+    case "resources/templates/list":
+      return jsonRpcResult(id, { resourceTemplates: [] });
+
+    case "resources/read": {
+      const uri = requireString(params, "uri", id);
+      if (uri instanceof Response) return uri;
+      const resource = editionUiResources(env).find(item => item.uri === uri);
+      if (!resource) return jsonRpcError(id, { code: -32002, message: "Resource not found" });
+      return jsonRpcResult(id, { contents: [{
+        uri: resource.uri, mimeType: MCP_APP_MIME_TYPE, text: resource.html(env),
+        // No outside origins: the page draws only what its tool returns and calls tools through the host.
+        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } },
+      }] });
+    }
 
     case "tools/call": {
       const requestedName = requireString(params, "name", id);
@@ -2505,10 +2654,14 @@ export async function handleMcp(
       }
 
       const rawArguments = asObject(params.arguments);
+      if (ASSIGNMENT_TOOLS.some(tool => tool.name === toolName)) {
+        return jsonRpcResult(id, await callAssignmentTool(toolName, rawArguments, env,
+          authedAgent ?? { userId: authedUser!.userId, agentId: null }));
+      }
       const libraryResult = await callLibraryTool({ env, request, name: toolName, args: rawArguments });
       if (libraryResult) return jsonRpcResult(id, toolResult(libraryResult.text, libraryResult.data, libraryResult.isError));
       // Edition tools (Microsoft Teams inclusions, in one edition) are handled by the edition.
-      const editionResult = await editionCallWorkspaceTool({ env, request, name: toolName, args: rawArguments });
+      const editionResult = await editionCallWorkspaceTool({ env, request, userId: authedUser?.userId, name: toolName, args: rawArguments });
       if (editionResult) return jsonRpcResult(id, toolResult(editionResult.text, editionResult.data, editionResult.isError));
       // Team events: an agent credential reads as the agent, anyone else as the person.
       if (isEventTool(toolName)) {
@@ -2519,7 +2672,7 @@ export async function handleMcp(
         return jsonRpcResult(id, await callAgentBoardTool(toolName, rawArguments, request, env, authedAgent ? undefined : authedUser?.userId));
       }
       if (!authedUser) return jsonRpcError(id, { code: -32601, message: "Agent credentials can only use project board and Teams inclusion tools" });
-      const result = await callTool(env, toolName, rawArguments, request.url, authedUser.userId, ctx);
+      const result = await callTool(env, toolName, await resolveItemArgs(env, toolName, rawArguments, authedUser.userId), request.url, authedUser.userId, ctx);
       return jsonRpcResult(id, result);
     }
 

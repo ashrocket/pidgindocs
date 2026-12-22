@@ -20,7 +20,7 @@ export const theme = {
 /** A full set of theme colours, keyed by the same roles as `theme`. */
 export type Palette = Record<keyof typeof theme, string>;
 
-const HEX_COLOUR = /^#[0-9a-fA-F]{3,8}$/;
+const HEX_COLOUR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 /**
  * Returns a full palette in theme order. Each role keeps the given value only when

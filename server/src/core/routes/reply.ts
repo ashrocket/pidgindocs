@@ -5,6 +5,8 @@ import { json } from "../utils";
 import { resolveCallerCredential, unauthorized } from "../middleware";
 import { scheduleDispatch } from "../events/dispatch";
 import { emitEvent, eventIdFor, userRef } from "../events/emit";
+import { A2uiInputError } from "../a2ui/protocol";
+import { prepareA2uiReply, type A2uiReply } from "../a2ui/store";
 
 export async function handlePostReply(
   request: Request,
@@ -26,9 +28,16 @@ export async function handlePostReply(
     return json({ ok: false, error: "invalid JSON body" }, 400);
   }
 
-  if (!payload.message_id || !payload.reply) {
+  if (!payload.message_id || (!payload.reply && payload.a2ui_action === undefined)) {
     return json({ ok: false, error: "missing message_id or reply" }, 400);
   }
+  // A response from an A2UI form in the question: its action is saved on the
+  // surface and its plain-text form becomes the reply.
+  const a2uiReply = async (guard: { sql: string; binds: unknown[] }): Promise<A2uiReply | Response | null> => {
+    if (payload.a2ui_action === undefined) return null;
+    try { return await prepareA2uiReply(env, payload.message_id, payload.a2ui_action, payload.a2ui_data_model, guard); }
+    catch (error) { if (error instanceof A2uiInputError) return json({ ok: false, error: error.message }, 400); throw error; }
+  };
 
   const teamMessage = await loadTeamMessageForState(env, userId, payload.message_id);
   if (teamMessage === false) return json({ ok: false, error: "message not found" }, 404);
@@ -43,6 +52,9 @@ export async function handlePostReply(
       AND EXISTS (SELECT 1 FROM team_memberships membership WHERE membership.team_id=messages.team_id
         AND membership.user_id=? AND membership.role IN ('owner','admin','member'))`;
     const readableBinds = [payload.message_id, teamMessage.team_id, userId, userId, userId];
+    const a2ui = await a2uiReply({ sql: `${readable} AND reply IS NULL`, binds: readableBinds });
+    if (a2ui instanceof Response) return a2ui;
+    const replyText = a2ui?.text ?? payload.reply;
     // question.replied comes first in the batch, under the reply's own
     // condition (no reply yet), so only the reply that lands records it.
     const replied = emitEvent(env, {
@@ -56,15 +68,16 @@ export async function handlePostReply(
     const results = await env.DB.batch([
       ...delivery,
       replied.statement,
+      ...(a2ui ? [a2ui.statement] : []),
       env.DB.prepare(`UPDATE messages SET reply = ?, replied_at = datetime('now'), replied_by_user_id = ?, replied_via = ?
         WHERE ${readable} AND reply IS NULL`)
-        .bind(payload.reply, userId, caller.via, ...readableBinds),
+        .bind(replyText, userId, caller.via, ...readableBinds),
       env.DB.prepare(`INSERT INTO message_user_state (message_id,user_id,read,read_at)
         SELECT messages.id,?,1,datetime('now') FROM messages WHERE ${readable}
         ON CONFLICT(message_id,user_id) DO UPDATE SET read=1,read_at=excluded.read_at`)
         .bind(userId, ...readableBinds),
     ]);
-    const result=results[delivery.length+1];
+    const result=results[delivery.length+1+(a2ui ? 1 : 0)];
     if (result.meta.changes === 0) {
       const current = await env.DB.prepare(`SELECT id FROM messages WHERE ${readable} AND reply IS NOT NULL`)
         .bind(...readableBinds).first();
@@ -93,6 +106,9 @@ export async function handlePostReply(
 
   const readable = `messages.id = ? AND messages.user_id = ? AND messages.team_id IS NULL AND ${messageReadSql("messages")}`;
   const readableBinds = [payload.message_id, userId, userId, userId];
+  const a2ui = await a2uiReply({ sql: `${readable} AND reply IS NULL`, binds: readableBinds });
+  if (a2ui instanceof Response) return a2ui;
+  const replyText = a2ui?.text ?? payload.reply;
   // A question in the caller's own inbox: a personal event, theirs only,
   // recorded under the reply's own condition like the team branch. This
   // branch also takes replies to other messages; those are not answers, so
@@ -106,12 +122,13 @@ export async function handlePostReply(
   const results = await env.DB.batch([
     ...delivery,
     replied.statement,
+    ...(a2ui ? [a2ui.statement] : []),
     env.DB.prepare(
       `UPDATE messages SET reply = ?, replied_at = datetime('now'), replied_via = ?, read = 1, read_at = datetime('now')
        WHERE ${readable} AND reply IS NULL`
-    ).bind(payload.reply, caller.via, ...readableBinds),
+    ).bind(replyText, caller.via, ...readableBinds),
   ]);
-  const result=results[delivery.length+1];
+  const result=results[delivery.length+1+(a2ui ? 1 : 0)];
   // A concurrent reply is idempotent; revoked access is not a successful write.
   if (result.meta.changes === 0) {
     const current = await env.DB.prepare(`SELECT id FROM messages WHERE ${readable} AND reply IS NOT NULL`)
