@@ -211,9 +211,9 @@ function emailBrand(): string {
     </tr></table>`;
 }
 
-/** The product's striped band, as table cells so every mail client draws it. */
-function emailStripe(): string {
-  const colors = editionProductIdentity().mailStripe;
+/** The product's band of colors, as table cells so every mail client draws it. */
+function emailBand(): string {
+  const colors = editionProductIdentity().mailBand;
   if (!colors?.length) return "";
   const cells = colors.map((color) => `<td style="height:8px;line-height:8px;font-size:0;background:${escapeHtml(color)};">&nbsp;</td>`).join("");
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${cells}</tr></table>`;
@@ -229,7 +229,7 @@ export function emailWrapper(content: string, options: EmailWrapperOptions = {})
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="color-scheme" content="light"></head>
 <body style="margin:0;padding:32px 16px;background:${mailTheme().sand};font-family:${EMAIL_FONT};color:${mailTheme().ink};">
 ${preheader}<div style="max-width:520px;margin:0 auto;background:${mailTheme().paper};border:1px solid ${mailTheme().line};border-radius:16px;overflow:hidden;">
-  ${emailStripe()}
+  ${emailBand()}
   <div style="padding:32px 40px 20px;">
     ${emailBrand()}
     ${options.taglineInFooter ? "" : '<div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:' + mailTheme().primary + ';margin-top:8px;">Development, together</div>'}
