@@ -97,7 +97,7 @@ export function inboxPage(messages: any[], filters: { typeFilter?: string; unrea
           </td>
           <td class="dim">${esc(m.instance_project)}</td>
           <td class="dim" title="${esc(m.instance_source || "")} · ${esc(m.instance_session_id || "")}">${esc(m.instance_model)}</td>
-          <td class="dim ts" data-ts="${m.created_at}" title="${new Date(m.created_at).toLocaleString()}">${new Date(m.created_at).toLocaleString()}</td>
+          <td class="dim ts" data-ts="${setupDate(m.created_at).toISOString()}" title="${setupDate(m.created_at).toLocaleString()}">${setupDate(m.created_at).toLocaleString()}</td>
           <td style="white-space:nowrap">
             ${!isUnread ? `<button class="unread-btn" data-on-click="unread" data-id="${esc(m.id)}" title="Mark unread">●</button>` : ""}
             <button class="pri-btn" data-on-click="priority" data-id="${esc(m.id)}" data-priority="${esc(m.priority)}" title="${isUrgent ? "Downgrade to normal" : "Upgrade to urgent"}">${isUrgent ? "↓" : "↑"}</button>
