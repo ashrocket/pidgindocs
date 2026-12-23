@@ -16,7 +16,7 @@ The project [MIT license](LICENSE) covers the original PidginDocs source and the
 | [`satori`](https://github.com/vercel/satori) | 0.26.0 | MPL-2.0 |
 | [`jose`](https://github.com/panva/jose/tree/v6.2.12) | 6.2.12 | MIT |
 | [`marked`](https://github.com/markedjs/marked/tree/v18.0.5) | 18.0.5 | MIT |
-| [`undici`](https://github.com/nodejs/undici/tree/v7.30.1) (Node agent client only) | 7.30.1 | MIT |
+| [`undici`](https://github.com/nodejs/undici/tree/v7.30.2) (Node agent client only) | 7.30.2 | MIT |
 
 The transitive runtime packages are `@shuding/opentype.js`, `fflate`, `string.prototype.codepointat`, `css-background-parser`, `css-box-shadow`, `css-gradient-parser`, `css-to-react-native`, `camelize`, `postcss-value-parser`, `emoji-regex-xs`, `escape-html`, `linebreak`, `base64-js`, `unicode-trie`, `pako`, `tiny-inflate`, `parse-css-color`, `color-name`, `hex-rgb`, and `yoga-layout` (MIT), plus `css-color-keywords` (ISC). Their exact versions, registry locations, and integrity hashes are in the lockfile. Preserve their package copyright and license files when redistributing their code.
 

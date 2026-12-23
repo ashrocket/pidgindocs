@@ -461,7 +461,7 @@ export async function handleArtifactCommentsPage(request: Request, env: Env, id:
     frameSrc: url.origin + appPath(env, pagePath) + "?" + frameQuery.toString(),
     apiUrl: appPath(env, "/api/comments"),
     artifactId: id, teamId: row.team_id, canPost: canWriteWorkspace(role),
-    barHtml: documentBar({ base: basePath(env), docId: id, pagePath, returnPath: "/artifacts", returnLabel: "Artifacts",
+    barHtml: documentBar({ base: basePath(env), docId: id, pagePath, returnPath: "/artifacts", returnLabel: "Library",
       language, signedIn: true, canShare: false, version }, translate),
     barStyle: documentBarStyle(), labels,
   });
@@ -606,7 +606,7 @@ export async function handleServeArtifact(
   const labels = editionReaderLabels();
   const barInput: DocumentBarInput = {
     base: basePath(env), docId: id, pagePath: `/a/${encodeURIComponent(id)}`,
-    returnPath: "/artifacts", returnLabel: "Artifacts", language, signedIn: !!viewerId, canShare: false,
+    returnPath: "/artifacts", returnLabel: "Library", language, signedIn: !!viewerId, canShare: false,
     version, token: shareToken,
   };
   if (usesAttributes && browserNavigation && !framed) {
@@ -689,7 +689,7 @@ export async function handleServeArtifact(
     query.set("reader_lang", language);
     const reader = await operatorReader({ rawHtml: content, base: basePath(env), language, title: row.title,
       sourceUrl: `${appPath(env, `/a/${encodeURIComponent(id)}`)}?${query}`,
-      returnUrl: viewerId ? appPath(env, "/artifacts") : null, returnLabel: "Artifacts", createdAt: row.created_at }, labels);
+      returnUrl: viewerId ? appPath(env, "/artifacts") : null, returnLabel: "Library", createdAt: row.created_at }, labels);
     wrapped = reader.html;
     contentSecurity = reader.csp;
   } else if (commentsFrame) {

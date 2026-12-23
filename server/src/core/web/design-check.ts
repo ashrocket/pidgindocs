@@ -2,7 +2,6 @@ import { appPath, clientBase } from "../base-path";
 import { editionProductName } from "../edition-hooks";
 import { pageHeaders } from "../page-csp";
 import { DESIGN_CHECK_ERRORS, DESIGN_CHECK_ERROR_TEMPLATES } from "./design-check-errors";
-import { navButton } from "./nav-shell";
 import { paletteCss } from "./theme";
 
 export interface DesignCheckPageOptions {
@@ -25,8 +24,6 @@ a{color:var(--c-accent)}
 h1{font-size:1.5rem;letter-spacing:-.03em;margin:.5rem 0}
 h2{font-size:1.2rem;margin:0 0 .5rem}
 h3{font-size:1rem;margin:1.25rem 0 .4rem}
-.dc-nav{display:flex;flex-wrap:wrap;gap:16px;align-items:center;max-width:760px;margin:0 auto;padding:12px 16px 0}
-.dc-nav a{display:inline-flex;align-items:center;min-height:44px}
 .dc-card{background:var(--c-paper);border:1px solid var(--c-line);border-radius:16px;padding:20px;margin:16px 0}
 .dc-field{margin:0 0 16px}
 .dc-field label{display:block;font-weight:600;margin-bottom:4px}
@@ -246,7 +243,6 @@ export function designCheckPage(options: DesignCheckPageOptions = {}): Response 
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Design check · ${esc(editionProductName())}</title>
 <style>${paletteCss()}${DESIGN_CHECK_CSS}</style></head><body>
-<header class="dc-nav"><a href="${appPath(base, "/inbox")}">Inbox</a><a href="${appPath(base, "/workspace")}">Workspace</a><a href="${appPath(base, "/setup")}">Setup</a>${navButton()}</header>
 <main>
 <h1>Design check</h1>
 <p>Check a page, a pull request or a repository against a design system.</p>

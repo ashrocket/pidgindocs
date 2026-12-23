@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appShellCss, appShellHeader, LIBRARY_TABS_CSS, libraryTabsHtml } from "../core/web/app-shell";
+import { inboxPage } from "../core/web/index";
 import { paletteCss } from "../core/web/theme";
 
 function placeKeys(html: string): string[] {
@@ -90,9 +91,11 @@ describe("appShellHeader places", () => {
 
   it("builds library tabs with the current one marked", () => {
     const docs = libraryTabsHtml("/alice", "documents");
-    expect(docs).toContain('<a href="/alice/artifacts">Artifacts</a>');
-    expect(docs).toContain('<a href="/alice/toc" aria-current="page">Documents</a>');
-    expect(libraryTabsHtml("", "artifacts")).toContain('<a href="/artifacts" aria-current="page">Artifacts</a>');
+    expect(docs).toContain('<a href="/alice/artifacts">All</a>');
+    expect(docs).toContain('<a href="/alice/artifacts?type=document" aria-current="page">Documents</a>');
+    expect(docs).not.toContain("Organize");
+    expect(libraryTabsHtml("", "all")).toContain('<a href="/artifacts" aria-current="page">All</a>');
+    expect(libraryTabsHtml("", "apps", true)).toContain('<a href="/library">Organize</a>');
     expect(LIBRARY_TABS_CSS).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 });
@@ -116,5 +119,12 @@ describe("palette CSS", () => {
     const css = appShellCss();
     const rules = css.slice(paletteCss().length);
     expect(rules).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});
+
+describe("inbox times", () => {
+  it("reads database times as UTC", async () => {
+    const message = { id: "m1", type: "message", title: "Hi", body: "Body", read: 0, priority: "normal", created_at: "2026-01-01 09:30:00", project: "p" };
+    expect(await inboxPage([message]).text()).toContain('data-ts="2026-01-01T09:30:00.000Z"');
   });
 });

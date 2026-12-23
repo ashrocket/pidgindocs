@@ -63,7 +63,7 @@ export interface OperatorReaderInput {
   title: string;
   sourceUrl: string;
   returnUrl: string | null;
-  returnLabel: "Back to Bulletin" | "Back to workspace" | "Artifacts";
+  returnLabel: "Back to Bulletin" | "Back to workspace" | "Library";
   author?: string | null;
   createdAt?: string | null;
   ticket?: { key: string; url: string } | null;

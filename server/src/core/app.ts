@@ -10,7 +10,7 @@ import { linkSegments } from "./short-links";
 import { basePath, prefixBasePath, stripBasePath } from "./base-path";
 import { editionRoutes, HOURLY_CRON, WORKSPACE_BACKUP_CRON } from "./edition-routes";
 import { secureCookie } from "./cookies";
-import { TenantWriteRefused, editionAccountActiveSql, editionMeterRequest, editionBlocksRequest, editionAccountSections, editionBrand, editionAccessControlsUrl, editionDocumentAudienceEnabled, editionErrorResponse, editionLoginPage, editionProductName, editionPublicSite, editionReaderLabels, editionSelectedSpace, editionShell } from "./edition-hooks";
+import { TenantWriteRefused, editionAccountActiveSql, editionMeterRequest, editionBlocksRequest, editionAccountSections, editionAccessControlsUrl, editionDocumentAudienceEnabled, editionErrorResponse, editionLoginPage, editionProductName, editionPublicSite, editionReaderLabels, editionSelectedSpace, editionShell } from "./edition-hooks";
 import { messageReadSql } from "./workspace-access";
 import { restrictedContentTeams } from "./content-policy";
 import { Env, EnhanceJob } from "./types";
@@ -57,7 +57,8 @@ import { handleAdminUsers, handleAdminUser, handleAdminMessages, handleAdminStat
 import { handleDeleteDesignSystem, handleGetDesignSystem, handleImportDesignSystem, handleListDesignSystems, handlePutDesignSystem } from "./routes/design-systems";
 import { withNavShell, type NavShellOptions } from "./web/nav-shell";
 import { theme } from "./web/theme";
-import { inboxPage, registryPage, setupPage, statsPage, tocPage } from "./web/index";
+import { withAppShell } from "./web/app-shell";
+import { deliveryPage, inboxPage, setupPage, statsPage, tocPage } from "./web/index";
 import { handleListHandoffs, handleSetHandoffArchive, handleSetHandoffRead } from "./routes/handoffs";
 import { handleFavorites } from "./routes/favorites";
 import { handleDesignCheck } from "./routes/design-check";
@@ -86,7 +87,18 @@ export const coreRouter = {
     // People shows in the account menu for workspace admins; teams are passed in when the handler already has them.
     const canManagePeopleFor = async (userId: string, teams?: Awaited<ReturnType<typeof listTeams>>): Promise<boolean> =>
       canAdminWorkspace((await editionSelectedSpace(request, userId, teams ?? await listTeams(env, userId)))?.role);
-    const shellFor = (userId: string): NavShellOptions => ({ accent: theme.primary, publicSite: editionPublicSite(env), userId, base, commands: editionRoutes().navigation });
+    const pageShellFor = async (userId?: string) => editionShell(env, { base, canManagePeople: !!userId && await canManagePeopleFor(userId) });
+    /** Settings, Agents tab, for one person. */
+    const agentsSettings = async (userId: string | undefined, notice: { flash?: string; error?: string; newKey?: string }): Promise<Response> => {
+      const [apiKeys, teamsChannels, instances] = userId ? await Promise.all([
+        listKeysForUser(env, userId),
+        editionRoutes().teamsChannels?.(env, userId) ?? [],
+        env.DB.prepare("SELECT * FROM instances WHERE user_id = ? ORDER BY last_heartbeat DESC").bind(userId).all().then(rows => rows.results),
+      ]) : [[], [], []];
+      return withNavShell(setupPage({ ...notice, base, apiKeys, teamsChannels, instances, showOAuthConnections: !editionPublicSite(env),
+        shell: await pageShellFor(userId) }), shellFor(userId ?? ""));
+    };
+    const shellFor = (userId: string): NavShellOptions => ({ accent: editionShell(env, { base }).brand?.palette?.primary ?? theme.primary, publicSite: editionPublicSite(env), userId, base, commands: editionRoutes().navigation });
 
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders() });
@@ -158,6 +170,11 @@ export const coreRouter = {
       // Apple App Site Association — enables iOS universal links for magic-link auth
       if (path === "/.well-known/apple-app-site-association" && method === "GET") {
         return await handleAppleAppSiteAssociation(env);
+      }
+
+      // OpenAI plugin domain verification: the exact challenge token as plain text, only where it is set.
+      if (path === "/.well-known/openai-apps-challenge" && method === "GET" && env.OPENAI_APPS_CHALLENGE) {
+        return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
       }
 
       // Notify (Stop hook + external providers)
@@ -854,7 +871,7 @@ export const coreRouter = {
         return await handleSetupApi(request, env);
       }
 
-      if (path === "/setup" && method === "GET") {
+      if ((path === "/setup" || path === "/setup/delivery") && method === "GET") {
         const email = await verifySession(request.headers, env.SESSIONS, env);
         if (!email) return await editionLoginPage(env);
         // Reuse the already-verified session email rather than re-running
@@ -863,24 +880,14 @@ export const coreRouter = {
           `SELECT id FROM users WHERE email = ? AND status = 'active'
            AND ${editionAccountActiveSql()}`
         ).bind(email.toLowerCase()).first<{ id: string }>();
-        const status = await getSetupStatus(env);
-        const apiKeys = userRow ? await listKeysForUser(env, userRow.id) : [];
-        const teamsChannels = userRow ? await editionRoutes().teamsChannels?.(env, userRow.id) ?? [] : [];
-        const accountSections = await editionAccountSections(env, userRow?.id ?? null);
-        const flashParam = url.searchParams.get("saved");
-        const flash =
-          flashParam === "microsoft365"
-            ? "Microsoft 365 saved"
-            : flashParam === "onedrive"
-            ? "OneDrive saved"
-            : flashParam === "commute"
-            ? "Audio voice settings saved"
-            : flashParam === "key-revoked"
-            ? "API key revoked"
-            : undefined;
-        return withNavShell(setupPage(status, { base, brand: editionBrand(env), flash, apiKeys, accountSections,
-          showOAuthConnections: !editionPublicSite(env), canEdit: await canEditSetup(env, email),
-          teamsChannels }), shellFor(userRow?.id ?? ""));
+        if (path === "/setup/delivery") {
+          const saved = url.searchParams.get("saved");
+          const flash = saved === "microsoft365" ? "Microsoft 365 saved" : saved === "onedrive" ? "OneDrive saved"
+            : saved === "commute" ? "Audio voice settings saved" : undefined;
+          return withNavShell(deliveryPage(await getSetupStatus(env), { base, flash, canEdit: await canEditSetup(env, email),
+            shell: await pageShellFor(userRow?.id) }), shellFor(userRow?.id ?? ""));
+        }
+        return await agentsSettings(userRow?.id, url.searchParams.get("saved") === "key-revoked" ? { flash: "API key revoked" } : {});
       }
       if (path === "/setup" && method === "POST") {
         return await handleSetupForm(request, env);
@@ -890,19 +897,12 @@ export const coreRouter = {
       if (path === "/setup/keys" && method === "POST") {
         const userId = await resolveSessionUserId(request, env);
         if (!userId) return await editionLoginPage(env);
-        const setupEmail = await verifySession(request.headers, env.SESSIONS, env);
-        const canEdit = setupEmail ? await canEditSetup(env, setupEmail) : false;
         const form = await request.formData();
         const label = ((form.get("label") as string) || "").trim() || "web";
         const result = await createKeyForUser(env, userId, label);
-        const status = await getSetupStatus(env);
-        const apiKeys = await listKeysForUser(env, userId);
-        const teamsChannels = await editionRoutes().teamsChannels?.(env, userId) ?? [];
-        if ("error" in result) {
-          const message = result.error === "limit" ? "Key limit reached (max 10)." : "Too many key requests, try again later.";
-          return withNavShell(setupPage(status, { base, brand: editionBrand(env), error: message, apiKeys, showOAuthConnections: !editionPublicSite(env), canEdit, teamsChannels }), shellFor(userId));
-        }
-        return withNavShell(setupPage(status, { base, brand: editionBrand(env), apiKeys, newKey: result.key, showOAuthConnections: !editionPublicSite(env), canEdit, teamsChannels }), shellFor(userId));
+        return await agentsSettings(userId, "error" in result
+          ? { error: result.error === "limit" ? "Key limit reached (max 10)." : "Too many key requests, try again later." }
+          : { newKey: result.key });
       }
       if (path === "/setup/keys/revoke" && method === "POST") {
         const userId = await resolveSessionUserId(request, env);
@@ -965,7 +965,7 @@ export const coreRouter = {
             (block) => block.type !== "markdown"
           ).length;
         }
-        return withNavShell(inboxPage(messages, { typeFilter, projectFilter, sourceFilter, unreadOnly, repliedFilter: repliedParam || "", offset: inboxOffset, hasMore, instanceCount: instanceRow?.count ?? 0, pendingCount: pendingRow?.count ?? 0, teamUpdates: teamUpdates?.items ?? [], base, shell: editionShell(env, { base, canManagePeople: await canManagePeopleFor(userId) }) }), shellFor(userId));
+        return withNavShell(inboxPage(messages, { typeFilter, projectFilter, sourceFilter, unreadOnly, repliedFilter: repliedParam || "", offset: inboxOffset, hasMore, instanceCount: instanceRow?.count ?? 0, pendingCount: pendingRow?.count ?? 0, teamUpdates: teamUpdates?.items ?? [], base, shell: await pageShellFor(userId) }), shellFor(userId));
       }
 
       // Documents TOC (session auth required)
@@ -990,21 +990,15 @@ export const coreRouter = {
       { const routed = await editionRoutes().teamsSettings?.(routeContext); if (routed) return routed; }
       { const routed = await editionRoutes().teamsPages?.(routeContext); if (routed) return routed; }
 
-      if (path === "/registry" && method === "GET") {
-        const userId = await resolveCallerUserId(request, env);
-        if (!userId) return await editionLoginPage(env);
-        const instances = await env.DB.prepare(
-          "SELECT * FROM instances WHERE user_id = ? ORDER BY last_heartbeat DESC"
-        ).bind(userId).all();
-        return withNavShell(registryPage(instances.results, base), shellFor(userId));
-      }
+      // Running instances are a card on the Agents tab.
+      if (path === "/registry" && method === "GET") return new Response(null, { status: 302, headers: { Location: "/setup#instances" } });
 
       if (path === "/design-check" && method === "GET") {
         const userId = await resolveCallerUserId(request, env);
         if (!userId) return await editionLoginPage(env);
         const config = designCheckConfig(env);
         if (!config.enabled) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
-        return withNavShell(designCheckPage({ base, defaultDesignSystem: config.defaultDesignSystem, browser: config.browser }), shellFor(userId));
+        return withNavShell(await withAppShell(designCheckPage({ base, defaultDesignSystem: config.defaultDesignSystem, browser: config.browser }), await pageShellFor(userId), { base }), shellFor(userId));
       }
 
       if (path === "/stats" && method === "GET") {
@@ -1025,11 +1019,12 @@ export const coreRouter = {
              WHERE user_id = ? AND ${messageReadSql("messages")} GROUP BY instance_model ORDER BY count DESC LIMIT 10`
           ).bind(userId, userId, userId).all<{ model: string; count: number }>(),
         ]);
+        const nonce = crypto.randomUUID();
         return withNavShell(statsPage({
           messages_per_day: dailyRows.results,
           top_projects: projectRows.results,
           top_models: modelRows.results,
-        }, base), shellFor(userId));
+        }, base, { nonce, accountSections: await editionAccountSections(env, userId, nonce), shell: await pageShellFor(userId) }), shellFor(userId));
       }
 
       if (path === "/auth/login-form" && method === "GET") {
