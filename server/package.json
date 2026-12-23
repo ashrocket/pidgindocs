@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev --config wrangler.toml",
     "dev:legacy": "wrangler dev --config wrangler.legacy.toml",
+    "build:rust": "rust/build.sh",
     "deploy": "npm run db:migrate:self-host && wrangler deploy --config wrangler.toml",
     "test": "npm run test:legacy && npm run test:conformance",
     "test:watch": "vitest",

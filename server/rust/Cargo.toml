@@ -1,0 +1,21 @@
+[package]
+name = "pidgincore"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "PidginCore, compiled to WebAssembly for Cloudflare Workers"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

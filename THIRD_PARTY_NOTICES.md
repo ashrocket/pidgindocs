@@ -8,6 +8,10 @@ The project [MIT license](LICENSE) covers the original PidginDocs source and the
 - `server/fonts/Inter-Bold.woff` and `Inter-SemiBold.woff` retain the SIL Open Font License 1.1 and copyright in [OFL.txt](server/fonts/OFL.txt).
 - The PidginCore copies of the same fonts, `server/src/core/preview/fonts/Inter-Bold.woff` and `Inter-SemiBold.woff`, retain the same license in [OFL.txt](server/src/core/preview/fonts/OFL.txt).
 
+## Rust crates
+
+The WebAssembly module in `server/src/core/wasm/` contains code from `wasm-bindgen`, `js-sys`, `serde`, `cfg-if` (MIT or Apache-2.0) and `serde-wasm-bindgen` (MIT). `server/rust/Cargo.lock` pins the exact versions of these crates and of the build tools.
+
 ## Runtime npm packages
 
 | Package | Locked version | License |
