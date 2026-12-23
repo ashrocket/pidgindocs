@@ -12,7 +12,8 @@
     "test:conformance": "vitest run --config vitest.conformance.config.mts --no-file-parallelism --maxWorkers=1",
     "db:migrate": "wrangler d1 migrations apply DB --local --config wrangler.toml",
     "db:migrate:self-host": "wrangler d1 migrations apply DB --remote --config wrangler.toml",
-    "types": "wrangler types --config wrangler.legacy.toml"
+    "types": "wrangler types --config wrangler.legacy.toml",
+    "test:agent-transport": "node --test scripts/agent-live-chat-transport.test.mjs"
   },
   "cloudflare": {
     "bindings": {
@@ -53,7 +54,8 @@
     "entities": "8.1.0",
     "jose": "^6.3.0",
     "marked": "^18.4.0",
-    "satori": "^0.63.2"
+    "satori": "^0.63.2",
+    "undici": "7.30.2"
   },
   "overrides": {
     "satori": {
