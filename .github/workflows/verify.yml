@@ -57,6 +57,35 @@ jobs:
         if: steps.scope.outputs.full != 'false'
         run: node scripts/tests/workspace-reply-browser.test.mjs
 
+  rust:
+    runs-on: ubuntu-latest
+    env:
+      WASM_BINDGEN_VERSION: 0.2.130
+      WASM_BINDGEN_SHA256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+    defaults:
+      run:
+        working-directory: server/rust
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Install pinned wasm-bindgen CLI
+        run: |
+          name="wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl"
+          curl --fail --silent --show-error --location \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/${name}.tar.gz" \
+            --output "$RUNNER_TEMP/wasm-bindgen.tar.gz"
+          echo "${WASM_BINDGEN_SHA256}  $RUNNER_TEMP/wasm-bindgen.tar.gz" | sha256sum --check --status
+          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Check that the committed WebAssembly module matches the source
+        run: |
+          ./build.sh
+          git diff --exit-code --stat -- ../src/core/wasm
+
   secrets:
     runs-on: ubuntu-latest
     steps:
