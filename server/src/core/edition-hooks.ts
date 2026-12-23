@@ -275,7 +275,7 @@ export interface EditionHooks {
   /** True when this edition does not serve the request: the path of a feature it does not have. Core default: false. */
   blocksRequest(env: Env, method: string, path: string): boolean;
   /** Cards for the setup page's account section (for example hosted usage). `userId` is null when no active person was found. Core default: none. */
-  accountSections(env: Env, userId: string | null): Promise<string[]>;
+  accountSections(env: Env, userId: string | null, nonce: string): Promise<string[]>;
   /** The labels in the document reader, translated; undefined for the reader's own English text. */
   readerLabels?: ReaderLabels;
   /** The response for an error that the edition throws (for example a write gate), or null to leave it to core. */
@@ -354,10 +354,8 @@ const PIDGIN_CORE_DEFAULTS: EditionHooks = {
     places: ["workspace", "inbox", "library"],
     menu: [
       { key: "audio", label: "Audio", href: appPath(input.base, "/audio") },
-      { key: "instances", label: "Instances", href: appPath(input.base, "/registry") },
-      { key: "stats", label: "Stats", href: appPath(input.base, "/stats") },
       { key: "profile", label: "Profile", href: appPath(input.base, "/profile") },
-      { key: "setup", label: "Setup", href: appPath(input.base, "/setup") },
+      { key: "settings", label: "Settings", href: appPath(input.base, "/setup") },
     ],
   }),
   appleApps: () => ({ clientBundles: { ios: [], macos: [] }, signInAudiences: [] }),
@@ -488,7 +486,7 @@ export const editionResolveMentions = (env: Env, teamId: string, authorId: strin
   hooks.resolveMentions(env, teamId, authorId, text);
 export const editionRecordMentions = (env: Env, input: MentionRecord): Promise<void> => hooks.recordMentions(env, input);
 export const editionBlocksRequest = (env: Env, method: string, path: string): boolean => hooks.blocksRequest(env, method, path);
-export const editionAccountSections = (env: Env, userId: string | null): Promise<string[]> => hooks.accountSections(env, userId);
+export const editionAccountSections = (env: Env, userId: string | null, nonce: string): Promise<string[]> => hooks.accountSections(env, userId, nonce);
 export const editionReaderLabels = (): ReaderLabels | undefined => hooks.readerLabels;
 export const editionErrorResponse = (error: unknown): Response | null => hooks.errorResponse(error);
 export const editionDocumentAudienceEnabled = (env: Env): boolean => hooks.documentAudienceEnabled(env);

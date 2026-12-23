@@ -1,4 +1,4 @@
-import { theme } from "./theme";
+import { themeVars as theme } from "./theme";
 import { contentAttribute } from "../wire-names";
 
 function esc(value: string): string {
