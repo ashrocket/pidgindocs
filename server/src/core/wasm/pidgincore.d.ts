@@ -9,6 +9,8 @@ export function categoryForProperty(property: string): string | undefined;
  */
 export function colorDistance(a: string, b: string): number;
 
+export function customProperties(declarations: any): any;
+
 export function enforce(system: any, subject: any): any;
 
 /**
@@ -24,9 +26,16 @@ export function extractColors(value: string): string[];
 export function firstFontFamily(raw: string): string | undefined;
 
 /**
+ * The targets of the @import statements in stylesheet text, as written.
+ */
+export function importTargets(css: string): string[];
+
+/**
  * True for the CSS generic family keywords and the system UI font aliases.
  */
 export function isGenericFontFamily(name: string): boolean;
+
+export function mergeUses(uses: any): any;
 
 export function nearestToken(category: any, value: string, tokens: any): any;
 
@@ -52,12 +61,24 @@ export function normalizeLength(raw: string): string | undefined;
 
 export function parseColor(raw: string): any;
 
+export function parseCss(text: string): any;
+
 export function parseFontShorthand(raw: string): any;
 
 /**
  * Pixels for one length ("16px", "1rem", "1em", "0"). None for anything else, including negatives.
  */
 export function parseLengthPx(raw: string): number | undefined;
+
+/**
+ * Replaces the var() references in each value.
+ */
+export function resolveVars(values: string[], vars: any): string[];
+
+/**
+ * `places` holds the sample text of each declaration, or undefined to use its selector.
+ */
+export function usesFromCss(declarations: any, vars: any, places?: string[] | null): any;
 
 /**
  * The verdict for a score, the findings and how many categories were checked.
@@ -70,18 +91,24 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly categoryForProperty: (a: number, b: number) => [number, number];
     readonly colorDistance: (a: number, b: number, c: number, d: number) => number;
+    readonly customProperties: (a: any) => [number, number, number];
     readonly enforce: (a: any, b: any) => [number, number, number];
     readonly extractColors: (a: number, b: number) => [number, number];
     readonly firstFontFamily: (a: number, b: number) => [number, number];
+    readonly importTargets: (a: number, b: number) => [number, number];
     readonly isGenericFontFamily: (a: number, b: number) => number;
+    readonly mergeUses: (a: any) => [number, number, number];
     readonly nearestToken: (a: any, b: number, c: number, d: any) => [number, number, number];
     readonly normalizeColor: (a: number, b: number) => [number, number];
     readonly normalizeFontWeight: (a: number, b: number) => [number, number];
     readonly normalizeForCategory: (a: number, b: number, c: number, d: number) => [number, number];
     readonly normalizeLength: (a: number, b: number) => [number, number];
     readonly parseColor: (a: number, b: number) => [number, number, number];
+    readonly parseCss: (a: number, b: number) => [number, number, number];
     readonly parseFontShorthand: (a: number, b: number) => [number, number, number];
     readonly parseLengthPx: (a: number, b: number) => [number, number];
+    readonly resolveVars: (a: number, b: number, c: any) => [number, number, number, number];
+    readonly usesFromCss: (a: any, b: any, c: number, d: number) => [number, number, number];
     readonly verdictFor: (a: number, b: any, c: number) => [number, number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

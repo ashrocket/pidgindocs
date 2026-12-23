@@ -2,7 +2,7 @@
 // or DTCG token file. Pure functions only: the caller fetches the text.
 
 import { normalizeColor, toHexAlpha, baseHex, type Rgba } from "./color";
-import { customProperties, parseCss, resolveVars, type CssDeclaration } from "./css-parse";
+import { customProperties, parseCss, resolveAllVars, type CssDeclaration } from "./css-parse";
 import type { DesignSystemProfile, DesignToken, TokenCategory } from "./types";
 import {
   categoryForProperty,
@@ -62,8 +62,9 @@ export function tokensFromCustomProperty(
 export function tokensFromCss(decls: CssDeclaration[]): DesignToken[] {
   const vars = customProperties(decls);
   const named: DesignToken[] = [];
-  for (const [name, value] of vars) {
-    named.push(...tokensFromCustomProperty(name, resolveVars(value, vars), value));
+  const resolved = resolveAllVars([...vars.values()], vars);
+  for (const [i, [name, value]] of [...vars].entries()) {
+    named.push(...tokensFromCustomProperty(name, resolved[i], value));
   }
   const capped = named.slice(0, MAX_TOKENS);
   const observed = observedTokens(decls, vars, capped);
@@ -159,9 +160,10 @@ function observedTokens(
     known.add(key);
     found.push({ name: "unnamed " + value, category, value, raw: value, observed: true });
   };
-  for (const decl of decls) {
+  const values = resolveAllVars(decls.map((d) => d.value), vars);
+  for (const [i, decl] of decls.entries()) {
     if (decl.property.startsWith("--")) continue;
-    const resolved = resolveVars(decl.value, vars);
+    const resolved = values[i];
     if (CSS_WIDE.has(resolved.trim().toLowerCase())) continue;
     const category = categoryForProperty(decl.property);
     if (category === "color" || category === "font-family") {

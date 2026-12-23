@@ -1,4 +1,8 @@
+// Stylesheet and HTML reading for the design check. The stylesheet half is written in Rust:
+// server/rust/src/design_check/css_parse.rs.
+
 import { decodeHTML, decodeHTMLAttribute } from "entities";
+import * as rust from "../wasm";
 
 /** One declaration found in a stylesheet, with the rule it belongs to. */
 export interface CssDeclaration {
@@ -31,12 +35,6 @@ export interface HtmlStyles {
   stylesheetUrls: string[];
 }
 
-const MAX_INPUT_CHARS = 2_000_000;
-const MAX_DEPTH = 32;
-/** parseCss stops after this many declarations. */
-const MAX_DECLARATIONS = 20_000;
-const MAX_SELECTOR_CHARS = 1_000;
-const GROUPING_AT_RULE = /^@(?:media|supports|layer|container|scope)(?![\w-])/i;
 const MAX_STYLE_ATTRIBUTES = 2_000;
 const MAX_STYLESHEETS = 12;
 const MAX_TITLE = 200;
@@ -47,31 +45,10 @@ const MAX_TAG_NAME = 40;
 const DEFAULT_MAX_TAGS = 150_000;
 const MAX_TAG_CHARS = 8_000;
 const MAX_ATTRIBUTES = 60;
-const MAX_RESOLVED = 2_000;
-const MAX_SUBSTITUTIONS = 200;
 /** Elements whose content is raw text: the scanner does not read tags inside them. */
 const RAW_TEXT_ELEMENTS = new Set(["script", "style", "title"]);
 /** Elements whose content is left out of the visible text. */
 const SKIPPED_ELEMENTS = new Set(["script", "style", "svg", "noscript", "template", "head", "title"]);
-const BASE_SELECTORS = new Set([":root", "html", "body"]);
-
-interface Statement {
-  prelude: string;
-  line: number;
-  /** Present when the statement is followed by a block. */
-  body?: Statement[];
-}
-
-interface Source {
-  text: string;
-  /** Offsets where each line starts, for line numbers. */
-  starts: number[];
-}
-
-interface RuleContext {
-  selector: string;
-  atRule?: string;
-}
 
 /** One tag, comment or declaration found by htmlTags. Comments have name "#comment". */
 export interface HtmlTag {
@@ -95,40 +72,19 @@ interface ScanBudget {
  * Parses stylesheet text into declarations. Tolerant: malformed input never throws.
  * Stops after 20,000 declarations, and cuts each selector and at-rule prelude to 1,000 characters.
  */
-export function parseCss(text: string): CssDeclaration[] {
-  const clean = stripComments(text.slice(0, MAX_INPUT_CHARS));
-  const src: Source = { text: clean, starts: lineStarts(clean) };
-  const { statements } = readBlock(src, 0, 0, false);
-  const out: CssDeclaration[] = [];
-  collect(statements, { selector: "" }, out);
-  return out;
-}
+export const parseCss = (text: string): CssDeclaration[] => rust.parseCss(text);
 
 /** Maps each custom property to its base-theme value, or to its first value when no base definition exists. */
-export function customProperties(decls: CssDeclaration[]): Map<string, string> {
-  const preferred = new Map<string, string>();
-  const fallback = new Map<string, string>();
-  for (const decl of decls) {
-    if (!decl.property.startsWith("--")) continue;
-    if (!decl.atRule && isBaseSelector(decl.selector)) {
-      preferred.set(decl.property, decl.value);
-    } else if (!fallback.has(decl.property)) {
-      fallback.set(decl.property, decl.value);
-    }
-  }
-  for (const [name, value] of fallback) {
-    if (!preferred.has(name)) preferred.set(name, value);
-  }
-  return preferred;
-}
+export const customProperties = (decls: CssDeclaration[]): Map<string, string> =>
+  new Map(rust.customProperties(decls.filter((d) => d.property.startsWith("--"))));
 
-/**
- * Replaces var(--name) and var(--name, fallback) with known values, up to depth levels of nesting.
- * Output stops at 2,000 characters and after 200 substitutions; the rest of the text is left as it is.
- */
-export function resolveVars(value: string, vars: Map<string, string>, depth = 8): string {
-  return expandVars(value, vars, depth, { substitutions: 0 });
-}
+/** Replaces the var() references in one value with known values. */
+export const resolveVars = (value: string, vars: Map<string, string>): string =>
+  resolveAllVars([value], vars)[0];
+
+/** Replaces the var() references in many values. Faster than one call for each value. */
+export const resolveAllVars = (values: string[], vars: Map<string, string>): string[] =>
+  rust.resolveVars(values, vars);
 
 /** Reads the title, styles and linked stylesheets from an HTML document in one pass. */
 export function stylesFromHtml(html: string, baseUrl: string): HtmlStyles {
@@ -206,11 +162,8 @@ function isStylesheetRel(rel: string): boolean {
  */
 export function importUrls(cssText: string, baseUrl: string, limit = MAX_IMPORTS): string[] {
   const urls: string[] = [];
-  const pattern = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)|"([^"]*)"|'([^']*)')/gi;
-  const clean = stripComments(cssText.slice(0, MAX_INPUT_CHARS));
-  for (const match of clean.matchAll(pattern)) {
+  for (const raw of rust.importTargets(cssText)) {
     if (urls.length >= limit) break;
-    const raw = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? "";
     if (!raw) continue;
     const url = resolveHttps(raw, baseUrl);
     if (url && !urls.includes(url)) urls.push(url);
@@ -385,233 +338,6 @@ function visibleText(html: string, scan: { cut: boolean }): string {
 /** Lower-cases ASCII letters only, so indexes into the result match the input. */
 function asciiLower(text: string): string {
   return text.replace(/[A-Z]+/g, (match) => match.toLowerCase());
-}
-
-function expandVars(value: string, vars: Map<string, string>, depth: number, budget: { substitutions: number }): string {
-  if (depth <= 0) return clip(value);
-  let out = "";
-  let last = 0;
-  const pattern = /var\(/gi;
-  let match: RegExpExecArray | null;
-  while (out.length < MAX_RESOLVED && budget.substitutions < MAX_SUBSTITUTIONS && (match = pattern.exec(value)) !== null) {
-    const start = match.index;
-    const close = matchingParen(value, start + 3);
-    if (close < 0) break;
-    budget.substitutions++;
-    out += value.slice(last, start);
-    const inner = value.slice(start + 4, close);
-    const comma = topLevelComma(inner);
-    const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
-    const fallback = comma < 0 ? undefined : inner.slice(comma + 1).trim();
-    const replacement = vars.get(name) ?? fallback;
-    out += replacement === undefined ? value.slice(start, close + 1) : expandVars(replacement, vars, depth - 1, budget);
-    last = close + 1;
-    pattern.lastIndex = last;
-  }
-  return clip(out + value.slice(last));
-}
-
-function clip(text: string): string {
-  return text.length > MAX_RESOLVED ? text.slice(0, MAX_RESOLVED) : text;
-}
-
-/** Replaces comments with spaces, keeping newlines so line numbers stay right. Text in quotes is left alone. */
-function stripComments(text: string): string {
-  const parts: string[] = [];
-  let segmentStart = 0;
-  let quote = "";
-  let i = 0;
-  while (i < text.length) {
-    const ch = text.charAt(i);
-    if (quote) {
-      if (ch === "\\") i++;
-      else if (ch === quote) quote = "";
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === "/" && text.charAt(i + 1) === "*") {
-      const close = text.indexOf("*/", i + 2);
-      const end = close < 0 ? text.length : close + 2;
-      parts.push(text.slice(segmentStart, i));
-      parts.push(text.slice(i, end).replace(/[^\n]/g, " "));
-      i = end;
-      segmentStart = end;
-      continue;
-    }
-    i++;
-  }
-  parts.push(text.slice(segmentStart));
-  return parts.join("");
-}
-
-/** Reads statements up to the matching "}" (nested) or the end of the text. */
-function readBlock(src: Source, from: number, depth: number, nested: boolean): { statements: Statement[]; end: number } {
-  const text = src.text;
-  const out: Statement[] = [];
-  let stmtStart = from;
-  let quote = "";
-  let parens = 0;
-  let i = from;
-  while (i < text.length) {
-    const ch = text.charAt(i);
-    if (quote) {
-      if (ch === "\\") i++;
-      else if (ch === quote) quote = "";
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === "(") {
-      parens++;
-    } else if (ch === ")") {
-      if (parens > 0) parens--;
-    } else if (parens === 0 && ch === ";") {
-      pushStatement(out, src, stmtStart, i);
-      stmtStart = i + 1;
-    } else if (parens === 0 && ch === "{") {
-      if (depth >= MAX_DEPTH) {
-        i = skipBlock(text, i + 1);
-        stmtStart = i;
-        continue;
-      }
-      const inner = readBlock(src, i + 1, depth + 1, true);
-      pushStatement(out, src, stmtStart, i, inner.statements);
-      i = inner.end;
-      stmtStart = i;
-      continue;
-    } else if (parens === 0 && ch === "}") {
-      if (nested) {
-        pushStatement(out, src, stmtStart, i);
-        return { statements: out, end: i + 1 };
-      }
-      stmtStart = i + 1;
-    }
-    i++;
-  }
-  pushStatement(out, src, stmtStart, text.length);
-  return { statements: out, end: text.length };
-}
-
-function pushStatement(out: Statement[], src: Source, from: number, to: number, body?: Statement[]): void {
-  const prelude = collapse(src.text.slice(from, to));
-  if (prelude === "") return;
-  let first = from;
-  while (first < to && isSpace(src.text.charAt(first))) first++;
-  out.push({ prelude, line: lineOf(src.starts, first), ...(body ? { body } : {}) });
-}
-
-/** Returns the index just after the "}" that closes a block whose content starts at from. */
-function skipBlock(text: string, from: number): number {
-  let depth = 1;
-  let quote = "";
-  for (let i = from; i < text.length; i++) {
-    const ch = text.charAt(i);
-    if (quote) {
-      if (ch === "\\") i++;
-      else if (ch === quote) quote = "";
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-      if (depth === 0) return i + 1;
-    }
-  }
-  return text.length;
-}
-
-function collect(statements: Statement[], ctx: RuleContext, out: CssDeclaration[]): void {
-  for (const st of statements) {
-    if (out.length >= MAX_DECLARATIONS) return;
-    if (st.body === undefined) {
-      if (!st.prelude.startsWith("@")) addDeclaration(st, ctx, out);
-      continue;
-    }
-    if (st.prelude.startsWith("@")) {
-      // Only grouping at-rules hold rules; other at-rule blocks (@font-face, @keyframes) are skipped.
-      if (GROUPING_AT_RULE.test(st.prelude)) {
-        const atRule = st.prelude.slice(0, MAX_SELECTOR_CHARS);
-        collect(st.body, { selector: ctx.selector, atRule }, out);
-      }
-      continue;
-    }
-    const selector = nestedSelector(ctx.selector, st.prelude.slice(0, MAX_SELECTOR_CHARS));
-    collect(st.body, { selector, atRule: ctx.atRule }, out);
-  }
-}
-
-function addDeclaration(st: Statement, ctx: RuleContext, out: CssDeclaration[]): void {
-  const colon = st.prelude.indexOf(":");
-  if (colon < 0) return;
-  const rawProperty = st.prelude.slice(0, colon).trim();
-  if (rawProperty === "") return;
-  const property = rawProperty.startsWith("--") ? rawProperty : rawProperty.toLowerCase();
-  const value = st.prelude
-    .slice(colon + 1)
-    .replace(/!\s*important\s*$/i, "")
-    .trim();
-  if (value === "") return;
-  out.push({
-    selector: ctx.selector,
-    property,
-    value,
-    line: st.line,
-    ...(ctx.atRule ? { atRule: ctx.atRule } : {}),
-  });
-}
-
-/** CSS nesting: "&" stands for the parent selector, anything else is a descendant. Built from the cut parent. */
-function nestedSelector(parent: string, own: string): string {
-  let joined: string;
-  if (parent === "") joined = own;
-  else if (own.startsWith("&")) joined = parent + own.slice(1);
-  else joined = `${parent} ${own}`;
-  return collapse(joined).slice(0, MAX_SELECTOR_CHARS);
-}
-
-function isBaseSelector(selector: string): boolean {
-  return selector.split(",").some((part) => BASE_SELECTORS.has(part.trim().toLowerCase()));
-}
-
-function matchingParen(text: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const ch = text.charAt(i);
-    if (ch === "(") depth++;
-    else if (ch === ")") {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-function topLevelComma(text: string): number {
-  let depth = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charAt(i);
-    if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (ch === "," && depth === 0) return i;
-  }
-  return -1;
-}
-
-function lineStarts(text: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) starts.push(i + 1);
-  }
-  return starts;
-}
-
-function lineOf(starts: number[], index: number): number {
-  let lo = 0;
-  let hi = starts.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if ((starts[mid] ?? 0) <= index) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo + 1;
 }
 
 function isSpace(ch: string): boolean {

@@ -19,6 +19,11 @@ pub fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(is_space).filter(|word| !word.is_empty())
 }
 
+/// The words of a text with one space between them.
+pub fn collapse(text: &str) -> String {
+    words(text).collect::<Vec<_>>().join(" ")
+}
+
 /// `text.length`: the number of UTF-16 units.
 pub fn length(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()

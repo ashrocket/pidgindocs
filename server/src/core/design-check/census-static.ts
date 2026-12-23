@@ -1,28 +1,13 @@
 // Style uses from CSS source and from the added lines of template files (JSX, HTML and the like).
 // Each use counts one declaration or one occurrence; mergeUses adds the counts. Pure functions only.
+// usesFromCss and mergeUses are written in Rust: server/rust/src/design_check/census.rs.
 
 import { normalizeColor } from "./color";
-import { resolveVars, type CssDeclaration } from "./css-parse";
-import type { StyleUse, TokenCategory } from "./types";
-import {
-  categoryForProperty,
-  firstFontFamily,
-  normalizeForCategory,
-  parseFontShorthand,
-} from "./values";
+import * as rust from "../wasm";
+import type { CssDeclaration } from "./css-parse";
+import type { StyleUse } from "./types";
+import { firstFontFamily } from "./values";
 
-const MAX_USES = 600;
-const MAX_SAMPLES = 3;
-const CATEGORY_ORDER: TokenCategory[] = [
-  "color",
-  "font-family",
-  "font-size",
-  "font-weight",
-  "radius",
-  "space",
-  "shadow",
-  "other",
-];
 /** CSS-wide keywords are never style values. */
 const CSS_WIDE = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
 const URL_CALL = /url\([^)]*\)/gi;
@@ -43,36 +28,11 @@ const FONT_FAMILY_CSS = /\bfont-family\s*:\s*("[^"]*"|'[^']*'|[^;}"'\s][^;}"']*)
 const FONT_FAMILY_JS = /\bfontFamily\s*:\s*(["'])(.*?)\1/;
 
 /** The style values that CSS source declares, one use per normalised value. */
-export function usesFromCss(
+export const usesFromCss = (
   decls: CssDeclaration[],
   vars: Map<string, string>,
   sample?: (d: CssDeclaration) => string,
-): StyleUse[] {
-  const all: StyleUse[] = [];
-  for (const decl of decls) {
-    if (decl.property.startsWith("--")) continue;
-    const value = resolveVars(decl.value, vars);
-    if (value.includes("var(") || CSS_WIDE.has(value.trim().toLowerCase())) continue;
-    const place = sampleOf(decl, sample);
-    if (decl.property.toLowerCase() === "font") {
-      all.push(...fontShorthandUses(value, place));
-      continue;
-    }
-    const category = categoryForProperty(decl.property);
-    if (category === null) continue;
-    for (const v of normalizeForCategory(category, value)) {
-      all.push({
-        category,
-        property: decl.property,
-        value: v,
-        raw: category === "color" ? v : value.slice(0, 80),
-        count: 1,
-        samples: [place],
-      });
-    }
-  }
-  return mergeUses([all]);
-}
+): StyleUse[] => rust.usesFromCss(decls, vars, sample && decls.map(sample));
 
 /** Style values in the added lines of a non-CSS source file, as "file:line" samples. */
 export function usesFromSourceLines(file: string, lines: { line: number; text: string }[]): StyleUse[] {
@@ -92,54 +52,7 @@ export function usesFromSourceLines(file: string, lines: { line: number; text: s
 }
 
 /** Joins lists of uses: same category, property and value become one. Capped at 600. */
-export function mergeUses(lists: StyleUse[][]): StyleUse[] {
-  const byKey = new Map<string, StyleUse>();
-  for (const use of lists.flat()) {
-    const key = `${use.category}\u0000${use.property}\u0000${use.value}`;
-    const existing = byKey.get(key);
-    if (!existing) {
-      byKey.set(key, { ...use, samples: use.samples.slice(0, MAX_SAMPLES) });
-      continue;
-    }
-    existing.count += use.count;
-    for (const s of use.samples) {
-      if (existing.samples.length >= MAX_SAMPLES) break;
-      if (!existing.samples.includes(s)) existing.samples.push(s);
-    }
-  }
-  let merged = [...byKey.values()];
-  if (merged.length > MAX_USES) {
-    merged = merged
-      .sort((a, b) => b.count - a.count || compareUses(a, b))
-      .slice(0, MAX_USES);
-  }
-  return merged.sort(compareUses);
-}
-
-/** Uses from a font shorthand: size, weight and family, each as its own use. */
-function fontShorthandUses(value: string, place: string): StyleUse[] {
-  const parsed = parseFontShorthand(value);
-  if (parsed === null) return [];
-  const raw = value.slice(0, 80);
-  const out: StyleUse[] = [];
-  if (parsed.sizePx !== undefined) {
-    out.push({ category: "font-size", property: "font-size", value: parsed.sizePx, raw, count: 1, samples: [place] });
-  }
-  if (parsed.weight !== undefined) {
-    out.push({ category: "font-weight", property: "font-weight", value: parsed.weight, raw, count: 1, samples: [place] });
-  }
-  if (parsed.family !== undefined) {
-    out.push({ category: "font-family", property: "font-family", value: parsed.family, raw, count: 1, samples: [place] });
-  }
-  return out;
-}
-
-/** The sample text for a declaration: the caller's sample, the selector, or its line. */
-function sampleOf(decl: CssDeclaration, sample?: (d: CssDeclaration) => string): string {
-  if (sample) return sample(decl);
-  if (decl.selector === "") return "line " + decl.line;
-  return decl.selector.slice(0, 80);
-}
+export const mergeUses = (lists: StyleUse[][]): StyleUse[] => rust.mergeUses(lists.flat());
 
 /** Blanks url(...) contents, HTML entities and "#id" links so their fragments are not read as values. */
 function maskNonColours(text: string): string {
@@ -194,12 +107,4 @@ function fontFamilyIn(text: string): string | null {
   if (css) return firstFontFamily(css[1]);
   const js = FONT_FAMILY_JS.exec(text);
   return js ? firstFontFamily(js[2]) : null;
-}
-
-function compareUses(a: StyleUse, b: StyleUse): number {
-  const byCategory = CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category);
-  if (byCategory !== 0) return byCategory;
-  if (a.count !== b.count) return b.count - a.count;
-  if (a.property !== b.property) return a.property < b.property ? -1 : 1;
-  return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
 }
