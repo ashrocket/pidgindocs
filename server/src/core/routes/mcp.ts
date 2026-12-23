@@ -5,7 +5,7 @@ import { LIBRARY_TOOLS, callLibraryTool } from "../library";
 import { editionUiResources } from "../edition-hooks";
 import { listedAnnotations } from "../mcp-annotations";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
-import { editionMcpWriteRefusal, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
+import { editionMcpWriteRefusal, editionProductIdentity, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
 import { clientToolName, clientToolText, productSchemaText, sourceToolName } from "../wire-names";
 import { chatOpenedText, mcpInstructions } from "../mcp-text";
 import { setResourceSharing } from "../workspace";
@@ -2557,6 +2557,17 @@ async function callTool(
   }
 }
 
+/** The MCP `serverInfo`: the wire name, the product name to display, and the product icon when the edition has one. */
+export function mcpServerInfo(env: Pick<Env, "BASE_PATH" | "WORKER_URL">): Record<string, unknown> {
+  const identity = editionProductIdentity();
+  return {
+    name: editionWireFormat().mcpServerName,
+    title: identity.name,
+    version: SERVER_VERSION,
+    ...(identity.iconPath && env.WORKER_URL ? { icons: [{ src: appHref(env, identity.iconPath) }] } : {}),
+  };
+}
+
 export async function handleMcp(
   request: Request,
   env: Env,
@@ -2604,7 +2615,7 @@ export async function handleMcp(
             listChanged: false,
           },
         },
-        serverInfo: { name: editionWireFormat().mcpServerName, version: SERVER_VERSION },
+        serverInfo: mcpServerInfo(env),
         instructions: mcpInstructions(Boolean(authedAgent), Boolean(authedUser)),
       });
 
