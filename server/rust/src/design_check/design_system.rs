@@ -98,10 +98,8 @@ pub fn profile_from_css_js(source: JsValue) -> Result<JsValue, JsError> {
 
 #[wasm_bindgen(js_name = profileFromJson)]
 pub fn profile_from_json_js(json: JsValue, url: &str) -> Result<JsValue, JsError> {
-    js::to_js(&profile_from_json(
-        &js::from_js(json).unwrap_or(Value::Null),
-        url,
-    ))
+    let json = serde_json::from_str(&js::json_text(&json)).unwrap_or_default();
+    js::to_js(&profile_from_json(&json, url))
 }
 
 /// Classifies one custom property (its name starts with "--") into zero or more tokens.
@@ -436,7 +434,7 @@ fn tokens_from_node(
 ) -> Vec<DesignToken> {
     let raw = match value {
         Value::String(text) => text.clone(),
-        other => other.to_string(),
+        other => js::stringify(other),
     };
     let raw = js::clip(&raw, MAX_RAW);
     let Some(value) = resolve_alias(value, root, 0) else {
@@ -502,7 +500,7 @@ fn family_of(value: &Value) -> Option<String> {
 fn weight_of(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => normalize_font_weight(text),
-        Value::Number(number) => normalize_font_weight(&number.to_string()),
+        Value::Number(_) => normalize_font_weight(&js::stringify(value)),
         _ => None,
     }
 }
@@ -538,7 +536,8 @@ fn length_of(value: &Value) -> Option<String> {
         .get("unit")?
         .as_str()
         .filter(|unit| matches!(*unit, "px" | "rem"))?;
-    normalize_length(&format!("{}{unit}", value.get("value")?.as_number()?))
+    let size = value.get("value").filter(|size| size.is_number())?;
+    normalize_length(&format!("{}{unit}", js::stringify(size)))
 }
 
 /// Follows "{a.b.c}" references through the tree. None when one leads nowhere.

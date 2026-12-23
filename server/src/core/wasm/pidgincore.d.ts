@@ -78,9 +78,15 @@ declare function __wbg_reset_state(): void;
 
 export function __worker_init_state(): any;
 
+export function a2uiReplyText(message: any): string;
+
 export function attributes(attrs: string): any;
 
 export function categoryForProperty(property: string): string | undefined;
+
+export function checkA2uiDataModel(data_model: any): void;
+
+export function checkA2uiSurface(messages: any, at: string): any;
 
 /**
  * Euclidean distance in sRGB between the base colours of two hex values (0 to 441.67).
@@ -163,6 +169,8 @@ export function parseFontShorthand(raw: string): any;
  */
 export function parseLengthPx(raw: string): number | undefined;
 
+export function prepareA2uiAction(action: any, surface_id: string, events: any): any;
+
 export function profileFromCss(source: any): any;
 
 export function profileFromJson(json: any, url: string): any;
@@ -236,8 +244,11 @@ export interface InitOutput {
     readonly __wbg_set_r2range_offset: (a: number, b: number, c: number) => void;
     readonly __wbg_set_r2range_suffix: (a: number, b: number, c: number) => void;
     readonly __worker_init_state: () => any;
+    readonly a2uiReplyText: (a: any) => [number, number];
     readonly attributes: (a: number, b: number) => [number, number, number];
     readonly categoryForProperty: (a: number, b: number) => [number, number];
+    readonly checkA2uiDataModel: (a: any) => [number, number];
+    readonly checkA2uiSurface: (a: any, b: number, c: number) => [number, number, number];
     readonly colorDistance: (a: number, b: number, c: number, d: number) => number;
     readonly customProperties: (a: any) => [number, number, number];
     readonly defaultViewerPreferences: () => [number, number, number];
@@ -271,6 +282,7 @@ export interface InitOutput {
     readonly parseCss: (a: number, b: number) => [number, number, number];
     readonly parseFontShorthand: (a: number, b: number) => [number, number, number];
     readonly parseLengthPx: (a: number, b: number) => [number, number];
+    readonly prepareA2uiAction: (a: any, b: number, c: number, d: any) => [number, number, number];
     readonly profileFromCss: (a: any) => [number, number, number];
     readonly profileFromJson: (a: any, b: number, c: number) => [number, number, number];
     readonly resolveVars: (a: number, b: number, c: any) => [number, number, number, number];

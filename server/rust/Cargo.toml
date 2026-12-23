@@ -14,7 +14,8 @@ htmlize = { version = "1.1", features = ["unescape"] }
 regex-lite = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+unicode-ident = "1"
 url = "2"
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4.80"

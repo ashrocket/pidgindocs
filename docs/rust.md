@@ -39,13 +39,15 @@ For a file that reads or writes storage:
 - Return `js::Failure`, which keeps D1's own error. Callers read its text, such as "UNIQUE constraint failed".
 - Never panic on input. A panic stops the WebAssembly module, which every request in that Worker shares.
 
+Never read JSON of any shape, such as an uploaded file or a request body, with `js::from_js`. Its recursion has no limit, so deep nesting runs out of stack and stops the module. Use `js::json_text` and `serde_json`, which refuses deep nesting.
+
 Each call copies its arguments into WebAssembly. Prefer one call with a whole list to one call for each item.
 
 ## Order of work
 
 | Step | What moves | State |
 | --- | --- | --- |
-| 1 | Logic with no storage or network: parsers, validators and renderers | Started: the design check's rules and its CSS, HTML, source file and design system readers |
+| 1 | Logic with no storage or network: parsers, validators and renderers | Started: the design check's rules and its CSS, HTML, source file and design system readers; agent form checks (A2UI) |
 | 2 | Data stores: messages, documents, artifacts, boards and the library, with the [`worker`](https://github.com/cloudflare/workers-rs) crate for D1, R2 and KV | Started: viewer preferences |
 | 3 | Routes and the MCP endpoint | Not started |
 | 4 | Durable Objects, queue and cron jobs, then a Rust Worker entry | Not started |

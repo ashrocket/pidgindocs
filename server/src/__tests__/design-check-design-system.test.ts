@@ -283,6 +283,13 @@ describe("profileFromJson", () => {
 
     expect(profileFromJson(JSON.parse('{"constructor": {"y": "text"}}'), "https://ds.example/proto.json")).toBeNull();
   });
+
+  it("refuses JSON that nests very deeply, and still works afterwards", () => {
+    const deep = JSON.parse(`{"a":`.repeat(20_000) + "1" + "}".repeat(20_000));
+    expect(profileFromJson(deep, "https://ds.example/deep.json")).toBeNull();
+    const ok = { a: { $type: "color", $value: "#101010" } };
+    expect(profileFromJson(ok, "https://ds.example/ok.json")!.tokens).toHaveLength(1);
+  });
 });
 
 describe("custom property helpers used by the design system", () => {
