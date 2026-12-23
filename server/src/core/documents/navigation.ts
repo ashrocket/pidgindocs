@@ -180,7 +180,7 @@ export interface DocumentBarInput {
   docId: string;
   pagePath?: string;
   returnPath?: "/workspace" | "/artifacts";
-  returnLabel?: "Back to workspace" | "Artifacts";
+  returnLabel?: "Back to workspace" | "Library";
   version?: number;
   language: Language;
   /** A signed-in viewer gets the way back; a share link or a public page names the product instead. */

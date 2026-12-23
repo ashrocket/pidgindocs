@@ -1,7 +1,7 @@
 // Draws stored A2UI v1.0 surfaces (see protocol.ts) with first-party controls.
 // Agent text only ever reaches the page through textContent and plain
 // attributes; nothing the agent sends is parsed as HTML or run as script.
-import { theme } from "../web/theme";
+import { themeVars as theme } from "../web/theme";
 import { contentAttribute } from "../wire-names";
 
 /** Interface copy the page supplies in its own language. `closed`: the question already has a reply. */
@@ -65,7 +65,7 @@ export const A2UI_CSS = `
 .a2ui-block{background:${theme.paper};border:1px solid ${theme.line};border-radius:14px;padding:18px;font-size:15px;line-height:1.55;color:${theme.ink}}
 .a2ui-col,.a2ui-row,.a2ui-list{display:flex;gap:12px;min-width:0}.a2ui-col,.a2ui-list{flex-direction:column}.a2ui-row{flex-direction:row;flex-wrap:wrap}.a2ui-list.horizontal{flex-direction:row;overflow-x:auto}
 .a2ui-card{border:1px solid ${theme.borderLight};border-radius:12px;padding:16px;background:${theme.surface}}
-.a2ui-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.a2ui-text.caption{color:${theme.muted};font-size:13px}.a2ui-heading{margin:0;font-family:Georgia,serif;line-height:1.25}
+.a2ui-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.a2ui-text.caption{color:${theme.muted};font-size:13px}.a2ui-heading{margin:0;line-height:1.25}
 .a2ui-text code{background:rgba(24,60,60,.08);padding:1px 5px;border-radius:4px}
 .a2ui-divider{border:0;border-top:1px solid ${theme.line};margin:4px 0;width:100%}.a2ui-divider.vertical{border-top:0;border-left:1px solid ${theme.line};width:auto;align-self:stretch;margin:0 4px}
 .a2ui-field{display:flex;flex-direction:column;gap:6px;min-width:0}.a2ui-field>label,.a2ui-choices legend{font-size:14px;font-weight:650}

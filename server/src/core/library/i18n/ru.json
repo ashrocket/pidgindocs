@@ -1,6 +1,5 @@
 {
   "Library": "Библиотека",
-  "Back to home": "На главную",
   "Projects": "Проекты",
   "Tags": "Метки",
   "Recent items": "Недавние материалы",
@@ -43,5 +42,9 @@
   "Select item": "Выбрать {{title}}",
   "Filing suggestion": "{{title}} → {{project}} ({{confidence}}%)",
   "Search help": "Поиск и ответы расходуют лимит ИИ рабочего пространства.",
-  "Load more": "Показать все материалы"
+  "Load more": "Показать все материалы",
+  "All": "Все",
+  "Documents": "Документы",
+  "Apps": "Приложения",
+  "Organize": "Упорядочить"
 }

@@ -1,6 +1,5 @@
 {
   "Library": "Library",
-  "Back to home": "Back to home",
   "Projects": "Projects",
   "Tags": "Tags",
   "Recent items": "Recent items",
@@ -43,5 +42,9 @@
   "Select item": "Select {{title}}",
   "Filing suggestion": "{{title}} → {{project}} ({{confidence}}%)",
   "Search help": "Search and answers use your workspace AI allowance.",
-  "Load more": "Show all items"
+  "Load more": "Show all items",
+  "All": "All",
+  "Documents": "Documents",
+  "Apps": "Apps",
+  "Organize": "Organize"
 }
