@@ -59,14 +59,10 @@ pub fn custom_properties_js(declarations: JsValue) -> Result<JsValue, JsError> {
     js::to_js(&custom_properties(&declarations))
 }
 
-/// Replaces the var() references in each value.
+/// Replaces the var() references in one value.
 #[wasm_bindgen(js_name = resolveVars)]
-pub fn resolve_vars_js(values: Vec<String>, vars: JsValue) -> Result<Vec<String>, JsError> {
-    let vars: Vars = js::from_js(vars)?;
-    Ok(values
-        .iter()
-        .map(|value| resolve_vars(value, &vars))
-        .collect())
+pub fn resolve_vars_js(value: &str, vars: JsValue) -> Result<String, JsError> {
+    Ok(resolve_vars(value, &js::from_js(vars)?))
 }
 
 /// Parses stylesheet text into declarations.
@@ -113,7 +109,6 @@ pub fn resolve_vars(value: &str, vars: &Vars) -> String {
 }
 
 /// The targets of the @import statements in stylesheet text, as written.
-#[wasm_bindgen(js_name = importTargets)]
 pub fn import_targets(css: &str) -> Vec<String> {
     let text = strip_comments(js::clip(css, MAX_INPUT_CHARS));
     let mut targets = Vec::new();

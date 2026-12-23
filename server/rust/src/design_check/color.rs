@@ -175,7 +175,7 @@ pub struct Rgba {
 
 impl Rgba {
     /// Rounds and clamps the channels. None when a number is not finite.
-    fn new(r: f64, g: f64, b: f64, a: f64) -> Option<Self> {
+    pub fn new(r: f64, g: f64, b: f64, a: f64) -> Option<Self> {
         if ![r, g, b, a].iter().all(|v| v.is_finite()) {
             return None;
         }
@@ -189,7 +189,7 @@ impl Rgba {
     }
 
     /// "#rrggbb" when the colour is opaque, otherwise "#rrggbbaa".
-    fn to_hex_alpha(self) -> String {
+    pub fn to_hex_alpha(self) -> String {
         let Self { r, g, b, a } = self;
         if a >= 0.999 {
             format!("#{r:02x}{g:02x}{b:02x}")
@@ -483,7 +483,7 @@ fn scan_calls(text: &str) -> Vec<Call> {
 }
 
 /// Every "#" that is followed by exactly 3, 4, 6 or 8 hex digits.
-fn hex_literals(text: &str) -> impl Iterator<Item = (usize, &str)> {
+pub fn hex_literals(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.match_indices('#').filter_map(|(at, _)| {
         let digits = text[at + 1..]
             .bytes()

@@ -443,6 +443,22 @@ export function __worker_init_state() {
 }
 
 /**
+ * @param {string} attrs
+ * @returns {any}
+ */
+export function attributes(attrs) {
+    const ptr0 = passStringToWasm0(attrs, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.attributes(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} property
  * @returns {string | undefined}
  */
@@ -592,19 +608,48 @@ export function getViewerPreferences(db, user_id) {
 }
 
 /**
- * The targets of the @import statements in stylesheet text, as written.
- * @param {string} css
- * @returns {string[]}
+ * @param {string} html
+ * @returns {any}
  */
-export function importTargets(css) {
-    const ptr0 = passStringToWasm0(css, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+export function htmlTags(html) {
+    const ptr0 = passStringToWasm0(html, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     let ret;
     __wbg_call_guard();
-    ret = wasm.importTargets(ptr0, len0);
-    var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    ret = wasm.htmlTags(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * The https URLs of @import statements in stylesheet text, resolved against `base_url`.
+ * Returns at most `limit` distinct URLs.
+ * @param {string} css
+ * @param {string} base_url
+ * @param {number} limit
+ * @returns {string[]}
+ */
+export function importUrls(css, base_url, limit) {
+    const val3 = +limit;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(css, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(base_url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.importUrls(ptr0, len0, ptr1, len1, val3);
+    var v4 = getArrayJsValueFromWasm0(ret[0], ret[1]);
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v2;
+    return v4;
 }
 
 /**
@@ -619,6 +664,22 @@ export function isGenericFontFamily(name) {
     __wbg_call_guard();
     ret = wasm.isGenericFontFamily(ptr0, len0);
     return ret !== 0;
+}
+
+/**
+ * @param {string} html
+ * @returns {any}
+ */
+export function linksInHtml(html) {
+    const ptr0 = passStringToWasm0(html, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.linksInHtml(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
 }
 
 /**
@@ -799,20 +860,77 @@ export function parseLengthPx(raw) {
 }
 
 /**
- * Replaces the var() references in each value.
- * @param {string[]} values
- * @param {any} vars
- * @returns {string[]}
+ * @param {any} source
+ * @returns {any}
  */
-export function resolveVars(values, vars) {
-    const ptr0 = passArrayJsValueToWasm0(values, wasm.__wbindgen_malloc);
+export function profileFromCss(source) {
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.profileFromCss(source);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {any} json
+ * @param {string} url
+ * @returns {any}
+ */
+export function profileFromJson(json, url) {
+    const ptr0 = passStringToWasm0(url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     let ret;
     __wbg_call_guard();
-    ret = wasm.resolveVars(ptr0, len0, vars);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
+    ret = wasm.profileFromJson(json, ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
     }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Replaces the var() references in one value.
+ * @param {string} value
+ * @param {any} vars
+ * @returns {string}
+ */
+export function resolveVars(value, vars) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(value, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        let ret;
+        __wbg_call_guard();
+        ret = wasm.resolveVars(ptr0, len0, vars);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        __wbg_call_guard();
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Plain-language rule sentences from a design system's text.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function rulesFromText(text) {
+    const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.rulesFromText(ptr0, len0);
     var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]);
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v2;
@@ -835,6 +953,76 @@ export function setViewerPreferences(db, user_id, patch) {
 }
 
 /**
+ * @param {string} html
+ * @param {string} base_url
+ * @returns {any}
+ */
+export function stylesFromHtml(html, base_url) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(html, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(base_url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.stylesFromHtml(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {any} declarations
+ * @returns {any}
+ */
+export function tokensFromCss(declarations) {
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.tokensFromCss(declarations);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} name
+ * @param {string} value
+ * @param {string} raw
+ * @returns {any}
+ */
+export function tokensFromCustomProperty(name, value, raw) {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(value, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passStringToWasm0(raw, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.tokensFromCustomProperty(ptr0, len0, ptr1, len1, ptr2, len2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * `places` holds the sample text of each declaration, or undefined to use its selector.
  * @param {any} declarations
  * @param {any} vars
@@ -847,6 +1035,38 @@ export function usesFromCss(declarations, vars, places) {
     let ret;
     __wbg_call_guard();
     ret = wasm.usesFromCss(declarations, vars, ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Reads stylesheets that share their custom properties, and counts the values they declare.
+ * @param {any} files
+ * @returns {any}
+ */
+export function usesFromFiles(files) {
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.usesFromFiles(files);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} file
+ * @param {any} lines
+ * @returns {any}
+ */
+export function usesFromSourceLines(file, lines) {
+    const ptr0 = passStringToWasm0(file, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    let ret;
+    __wbg_call_guard();
+    ret = wasm.usesFromSourceLines(ptr0, len0, lines);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -1282,7 +1502,7 @@ function __wbg_get_imports() {
             return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 169, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 190, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_5d7742697f8c3370___convert__closures_____invoke___wasm_bindgen_5d7742697f8c3370___JsValue__core_7d5f0a2ba6a62c33___result__Result_____wasm_bindgen_5d7742697f8c3370___JsError___true_);
             return ret;
         },

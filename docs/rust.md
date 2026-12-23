@@ -45,7 +45,7 @@ Each call copies its arguments into WebAssembly. Prefer one call with a whole li
 
 | Step | What moves | State |
 | --- | --- | --- |
-| 1 | Logic with no storage or network: parsers, validators and renderers | Started: the design check's colours, values, enforcer, stylesheet reader and style count |
+| 1 | Logic with no storage or network: parsers, validators and renderers | Started: the design check's rules and its CSS, HTML, source file and design system readers |
 | 2 | Data stores: messages, documents, artifacts, boards and the library, with the [`worker`](https://github.com/cloudflare/workers-rs) crate for D1, R2 and KV | Started: viewer preferences |
 | 3 | Routes and the MCP endpoint | Not started |
 | 4 | Durable Objects, queue and cron jobs, then a Rust Worker entry | Not started |

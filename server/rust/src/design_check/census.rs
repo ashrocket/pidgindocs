@@ -1,11 +1,12 @@
 //! Style uses from CSS source. Each use counts one declaration, and `merge_uses` adds the counts.
 
 use super::{
-    css_parse::{CssDeclaration, Vars, resolve_vars},
+    css_parse::{CssDeclaration, Vars, custom_properties, parse_css, resolve_vars},
     types::{StyleUse, TokenCategory},
     values::{category_for_property, normalize_for_category, parse_font_shorthand},
 };
 use crate::js;
+use serde::Deserialize;
 use std::{cmp::Ordering, collections::HashMap};
 use wasm_bindgen::prelude::*;
 
@@ -13,7 +14,46 @@ const MAX_USES: usize = 600;
 const MAX_SAMPLES: usize = 3;
 const MAX_RAW: usize = 80;
 /// CSS-wide keywords are never style values.
-const CSS_WIDE: [&str; 5] = ["inherit", "initial", "unset", "revert", "revert-layer"];
+pub const CSS_WIDE: [&str; 5] = ["inherit", "initial", "unset", "revert", "revert-layer"];
+
+/// One stylesheet, or the lines that a pull request adds to one.
+#[derive(Deserialize)]
+pub struct StyleFile {
+    text: String,
+    /// Samples are "path:line" when there is a path, and selectors when there is none.
+    path: Option<String>,
+    /// The line in the file of each line in `text`, when they differ.
+    lines: Option<Vec<usize>>,
+}
+
+/// Reads stylesheets that share their custom properties, and counts the values they declare.
+#[wasm_bindgen(js_name = usesFromFiles)]
+pub fn uses_from_files_js(files: JsValue) -> Result<JsValue, JsError> {
+    js::to_js(&uses_from_files(&js::from_js::<Vec<StyleFile>>(files)?))
+}
+
+pub fn uses_from_files(files: &[StyleFile]) -> Vec<StyleUse> {
+    let mut declarations = Vec::new();
+    let mut places = Vec::new();
+    for file in files {
+        for declaration in parse_css(&file.text) {
+            let line = file
+                .lines
+                .as_ref()
+                .and_then(|lines| lines.get(declaration.line - 1));
+            places.push(match &file.path {
+                Some(path) => format!("{path}:{}", line.unwrap_or(&declaration.line)),
+                None => default_place(&declaration),
+            });
+            declarations.push(declaration);
+        }
+    }
+    let vars: Vars = custom_properties(&declarations)
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect();
+    uses_from_css(&declarations, &vars, Some(&places))
+}
 
 /// `places` holds the sample text of each declaration, or undefined to use its selector.
 #[wasm_bindgen(js_name = usesFromCss)]

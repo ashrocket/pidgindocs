@@ -78,6 +78,8 @@ declare function __wbg_reset_state(): void;
 
 export function __worker_init_state(): any;
 
+export function attributes(attrs: string): any;
+
 export function categoryForProperty(property: string): string | undefined;
 
 /**
@@ -111,15 +113,20 @@ export function framePreferenceNames(): string[];
 
 export function getViewerPreferences(db: any, user_id: string): Promise<any>;
 
+export function htmlTags(html: string): any;
+
 /**
- * The targets of the @import statements in stylesheet text, as written.
+ * The https URLs of @import statements in stylesheet text, resolved against `base_url`.
+ * Returns at most `limit` distinct URLs.
  */
-export function importTargets(css: string): string[];
+export function importUrls(css: string, base_url: string, limit: number): string[];
 
 /**
  * True for the CSS generic family keywords and the system UI font aliases.
  */
 export function isGenericFontFamily(name: string): boolean;
+
+export function linksInHtml(html: string): any;
 
 export function mergeUses(uses: any): any;
 
@@ -156,20 +163,42 @@ export function parseFontShorthand(raw: string): any;
  */
 export function parseLengthPx(raw: string): number | undefined;
 
+export function profileFromCss(source: any): any;
+
+export function profileFromJson(json: any, url: string): any;
+
 /**
- * Replaces the var() references in each value.
+ * Replaces the var() references in one value.
  */
-export function resolveVars(values: string[], vars: any): string[];
+export function resolveVars(value: string, vars: any): string;
+
+/**
+ * Plain-language rule sentences from a design system's text.
+ */
+export function rulesFromText(text: string): string[];
 
 /**
  * Stores each preference in the patch and returns the viewer's preferences afterwards.
  */
 export function setViewerPreferences(db: any, user_id: string, patch: any): Promise<any>;
 
+export function stylesFromHtml(html: string, base_url: string): any;
+
+export function tokensFromCss(declarations: any): any;
+
+export function tokensFromCustomProperty(name: string, value: string, raw: string): any;
+
 /**
  * `places` holds the sample text of each declaration, or undefined to use its selector.
  */
 export function usesFromCss(declarations: any, vars: any, places?: string[] | null): any;
+
+/**
+ * Reads stylesheets that share their custom properties, and counts the values they declare.
+ */
+export function usesFromFiles(files: any): any;
+
+export function usesFromSourceLines(file: string, lines: any): any;
 
 export function validateViewerPreferencePatch(input: any): any;
 
@@ -207,6 +236,7 @@ export interface InitOutput {
     readonly __wbg_set_r2range_offset: (a: number, b: number, c: number) => void;
     readonly __wbg_set_r2range_suffix: (a: number, b: number, c: number) => void;
     readonly __worker_init_state: () => any;
+    readonly attributes: (a: number, b: number) => [number, number, number];
     readonly categoryForProperty: (a: number, b: number) => [number, number];
     readonly colorDistance: (a: number, b: number, c: number, d: number) => number;
     readonly customProperties: (a: any) => [number, number, number];
@@ -216,7 +246,8 @@ export interface InitOutput {
     readonly firstFontFamily: (a: number, b: number) => [number, number];
     readonly framePreferenceNames: () => [number, number];
     readonly getViewerPreferences: (a: any, b: number, c: number) => any;
-    readonly importTargets: (a: number, b: number) => [number, number];
+    readonly htmlTags: (a: number, b: number) => [number, number, number];
+    readonly importUrls: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly init: () => void;
     readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
     readonly intounderlyingbytesource_cancel: (a: number) => void;
@@ -229,6 +260,7 @@ export interface InitOutput {
     readonly intounderlyingsource_cancel: (a: number) => void;
     readonly intounderlyingsource_pull: (a: number, b: any) => any;
     readonly isGenericFontFamily: (a: number, b: number) => number;
+    readonly linksInHtml: (a: number, b: number) => [number, number, number];
     readonly mergeUses: (a: any) => [number, number, number];
     readonly nearestToken: (a: any, b: number, c: number, d: any) => [number, number, number];
     readonly normalizeColor: (a: number, b: number) => [number, number];
@@ -239,9 +271,17 @@ export interface InitOutput {
     readonly parseCss: (a: number, b: number) => [number, number, number];
     readonly parseFontShorthand: (a: number, b: number) => [number, number, number];
     readonly parseLengthPx: (a: number, b: number) => [number, number];
+    readonly profileFromCss: (a: any) => [number, number, number];
+    readonly profileFromJson: (a: any, b: number, c: number) => [number, number, number];
     readonly resolveVars: (a: number, b: number, c: any) => [number, number, number, number];
+    readonly rulesFromText: (a: number, b: number) => [number, number];
     readonly setViewerPreferences: (a: any, b: number, c: number, d: any) => any;
+    readonly stylesFromHtml: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly tokensFromCss: (a: any) => [number, number, number];
+    readonly tokensFromCustomProperty: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly usesFromCss: (a: any, b: any, c: number, d: number) => [number, number, number];
+    readonly usesFromFiles: (a: any) => [number, number, number];
+    readonly usesFromSourceLines: (a: number, b: number, c: any) => [number, number, number];
     readonly validateViewerPreferencePatch: (a: any) => [number, number, number];
     readonly verdictFor: (a: number, b: any, c: number) => [number, number, number, number];
     readonly wasm_bindgen_5d7742697f8c3370___convert__closures_____invoke___js_sys_3e285aaee51f0cc___Function_fn_wasm_bindgen_5d7742697f8c3370___JsValue_____wasm_bindgen_5d7742697f8c3370___sys__Undefined___js_sys_3e285aaee51f0cc___Function_fn_wasm_bindgen_5d7742697f8c3370___JsValue_____wasm_bindgen_5d7742697f8c3370___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
