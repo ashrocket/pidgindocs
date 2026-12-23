@@ -240,7 +240,7 @@ export function normalizeMaxChars(value: number | undefined): number {
   return Math.max(200, Math.min(MAX_MAX_CHARS, Math.floor(value)));
 }
 
-function encodeCursor(createdAt: string, id: string): string {
+export function encodeCursor(createdAt: string, id: string): string {
   return btoa(JSON.stringify({ createdAt, id }))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
@@ -387,9 +387,12 @@ async function fetchDocumentRows(
     public?: boolean;
     query?: string;
     userId?: string;
+    /** The library's filter: the reader's own, shared with their teams, or everything they can read. */
+    scope?: "mine" | "shared" | "all";
   }
 ): Promise<DocumentRecord[]> {
-  const clauses = ["type = 'document'", "doc_key IS NOT NULL", "COALESCE(is_latest, 1) = 1"];
+  // The library also lists old documents that were saved with a body and no stored file.
+  const clauses = ["type = 'document'", options.scope ? "(doc_key IS NOT NULL OR body IS NOT NULL)" : "doc_key IS NOT NULL", "COALESCE(is_latest, 1) = 1"];
   const binds: Array<string | number> = [];
   const cursor = decodeCursor(options.cursor);
 
@@ -427,6 +430,12 @@ async function fetchDocumentRows(
     );
     binds.push(like, like, like);
   }
+
+  if (options.scope === "mine" && options.userId) {
+    clauses.push("user_id = ?");
+    binds.push(options.userId);
+  }
+  if (options.scope === "shared") clauses.push("team_id IS NOT NULL AND sharing = 'shared'");
 
   if (options.userId) {
     clauses.push(messageReadSql("messages"));
@@ -488,6 +497,15 @@ export async function listDocuments(
     nextCursor: hasMore && last ? encodeCursor(last.created_at, last.id) : null,
     hasMore,
   };
+}
+
+/** Documents for the library page: the listing above plus the page's own scope filter and an optional search. */
+export async function listLibraryDocuments(
+  env: Env,
+  input: { userId: string; limit: number; scope: "mine" | "shared" | "all"; query?: string; teamId?: string; projectId?: string; cursor?: string; libraryProject?: string; libraryTag?: string }
+): Promise<{ items: DocumentSummary[]; hasMore: boolean }> {
+  const rows = await fetchDocumentRows(env, input);
+  return { items: rows.slice(0, input.limit).map(row => rowToSummary(row, input.userId)), hasMore: rows.length > input.limit };
 }
 
 export async function searchDocuments(

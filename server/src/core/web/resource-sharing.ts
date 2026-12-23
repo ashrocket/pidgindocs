@@ -1,3 +1,4 @@
+import { themeVars as theme } from "./theme";
 /** Owner-only, deliberate publication controls shared by the personal libraries. */
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 /** Teams whose access is governed by the edition's Access controls, and where that screen lives. */
@@ -17,7 +18,7 @@ export function resourceSharingControl(kind: "document" | "artifact", id: string
     ? `<select aria-label="Team to publish to" data-sharing-team><option value="">Choose a team</option>${teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>` : "";
   return `<span class="resource-sharing">${select}<button type="button" data-resource-sharing="${sharing === "shared" ? "private" : "shared"}" data-resource-kind="${kind}" data-resource-id="${esc(id)}" data-resource-team="${esc(teamId || (teams.length === 1 ? teams[0].id : ""))}">${sharing === "shared" ? "Make private" : "Publish to team"}</button><span role="status" data-sharing-status></span></span>`;
 }
-export const resourceSharingStyles = `.resource-sharing{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}.resource-sharing select,.resource-sharing button,.resource-sharing a{font:inherit;min-height:44px;max-width:100%;border:1px solid #D8D4C8;border-radius:9px;background:white;padding:9px 12px;color:inherit;display:inline-flex;align-items:center;box-sizing:border-box}.resource-sharing a{text-decoration:none}.resource-sharing select{min-width:0}.resource-sharing button{cursor:pointer}.resource-sharing [role=status]{font-size:13px;overflow-wrap:anywhere}`;
+export const resourceSharingStyles = `.resource-sharing{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}.resource-sharing select,.resource-sharing button,.resource-sharing a{font:inherit;font-size:14px;min-height:44px;max-width:100%;border:1px solid ${theme.line};border-radius:9px;background:${theme.paper};padding:9px 12px;color:inherit;display:inline-flex;align-items:center;box-sizing:border-box}.resource-sharing a{text-decoration:none}.resource-sharing select{min-width:0}.resource-sharing button{cursor:pointer}.resource-sharing [role=status]{font-size:13px;overflow-wrap:anywhere}`;
 export const resourceSharingScript = `<script>document.addEventListener('click',async function(event){
   var button=event.target.closest('[data-resource-sharing]');if(!button)return;
   var container=button.closest('.resource-sharing'),status=container.querySelector('[data-sharing-status]'),select=container.querySelector('[data-sharing-team]');

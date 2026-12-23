@@ -20,6 +20,17 @@ export const theme = {
 /** A full set of theme colours, keyed by the same roles as `theme`. */
 export type Palette = Record<keyof typeof theme, string>;
 
+const roleName = (role: string): string => role.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/**
+ * The same roles as `theme`, for page CSS: each is a `--c-*` custom property that
+ * falls back to the default colour. A page that also writes a brand's `paletteCss`
+ * takes that brand's colours. Use `theme` where a literal hex value is needed.
+ */
+export const themeVars = Object.fromEntries(
+  Object.entries(theme).map(([role, hex]) => [role, `var(--c-${roleName(role)},${hex})`]),
+) as Palette;
+
 const HEX_COLOUR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 /**
@@ -43,8 +54,7 @@ export function resolvePalette(palette: Partial<Palette> = theme): Palette {
 export function paletteCss(palette: Partial<Palette> = {}): string {
   const resolved = resolvePalette(palette);
   const declarations = (Object.keys(theme) as (keyof Palette)[]).map((role) => {
-    const name = role.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-    return `--c-${name}:${resolved[role]};`;
+    return `--c-${roleName(role)}:${resolved[role]};`;
   });
   return `:root{${declarations.join("")}}`;
 }

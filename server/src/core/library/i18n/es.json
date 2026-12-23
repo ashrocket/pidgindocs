@@ -1,6 +1,5 @@
 {
   "Library": "Biblioteca",
-  "Back to home": "Volver al inicio",
   "Projects": "Proyectos",
   "Tags": "Etiquetas",
   "Recent items": "Elementos recientes",
@@ -43,5 +42,9 @@
   "Select item": "Seleccionar {{title}}",
   "Filing suggestion": "{{title}} → {{project}} ({{confidence}} %)",
   "Search help": "La búsqueda y las respuestas usan la cuota de IA de tu espacio de trabajo.",
-  "Load more": "Mostrar todos los elementos"
+  "Load more": "Mostrar todos los elementos",
+  "All": "Todo",
+  "Documents": "Documentos",
+  "Apps": "Aplicaciones",
+  "Organize": "Organizar"
 }

@@ -1,6 +1,9 @@
 import type { Env } from "../types";
 import type { EditionToolResult } from "../edition-hooks";
-import { assertTenantWritable, editionLibraryEnabled } from "../edition-hooks";
+import { assertTenantWritable, editionLibraryEnabled, editionShell } from "../edition-hooks";
+import { basePath } from "../base-path";
+import { withAppShell } from "../web/app-shell";
+import { withNavShell } from "../web/nav-shell";
 import { json } from "../utils";
 import { isSameOriginMutation, resolveCallerUserId, unauthorized } from "./auth";
 import * as routes from "./routes/library";
@@ -24,7 +27,10 @@ export async function handleLibrary(request: Request, env: Env, path: string): P
   const method = request.method;
   try {
     if (method !== "GET" && method !== "HEAD") await assertTenantWritable(env);
-    if (method === "GET" && path === "/library") return renderLibrary(request, env, userId);
+    if (method === "GET" && path === "/library") {
+      const base = basePath(env);
+      return withNavShell(await withAppShell(await renderLibrary(request, env, userId), editionShell(env, { base }), { base, active: "library" }), { userId, base });
+    }
     if (method === "GET" && path === "/api/library/items") {
       // Storage references are internal and never serialized to the browser.
       const items = (await listLibraryItems(env, userId)).map(({ sources: _sources, fallback: _fallback, signature: _signature, ...item }) => item);
