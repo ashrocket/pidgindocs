@@ -53,6 +53,18 @@ describe("viewer preferences store", () => {
     expect(count?.n).toBe(1);
   });
 
+  it("keeps D1's own error text, because callers read it", async () => {
+    await expect(setViewerPreferences(testEnv, "no-such-user", { "autoplay.disabled": true }))
+      .rejects.toThrow(/^D1_ERROR: FOREIGN KEY constraint failed/);
+  });
+
+  it("keeps parallel requests apart", async () => {
+    await setViewerPreferences(testEnv, VIEWER, { "autoplay.disabled": true });
+    const users = Array.from({ length: 40 }, (_, i) => (i % 2 ? VIEWER : `other-${i}`));
+    const found = await Promise.all(users.map((user) => getViewerPreferences(testEnv, user)));
+    expect(found.map((p) => p["autoplay.disabled"])).toEqual(users.map((user) => user === VIEWER));
+  });
+
   it("ignores a stored row with an unknown name", async () => {
     await db.prepare("INSERT INTO viewer_preferences (user_id, name, value) VALUES (?, 'bogus.pref', 'true')").bind(VIEWER).run();
     expect(await getViewerPreferences(testEnv, VIEWER)).toEqual({ "autoplay.disabled": false });

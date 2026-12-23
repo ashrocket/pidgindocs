@@ -33,6 +33,12 @@ CI builds the module again and fails if it differs from the committed one.
 3. Run the file's existing tests without editing them.
 4. Compare the old and new versions on random input before you delete the old one.
 
+For a file that reads or writes storage:
+
+- Use the `worker` crate's D1, R2 and KV types. The TypeScript file passes the binding in.
+- Return `js::Failure`, which keeps D1's own error. Callers read its text, such as "UNIQUE constraint failed".
+- Never panic on input. A panic stops the WebAssembly module, which every request in that Worker shares.
+
 Each call copies its arguments into WebAssembly. Prefer one call with a whole list to one call for each item.
 
 ## Order of work
@@ -40,7 +46,7 @@ Each call copies its arguments into WebAssembly. Prefer one call with a whole li
 | Step | What moves | State |
 | --- | --- | --- |
 | 1 | Logic with no storage or network: parsers, validators and renderers | Started: the design check's colours, values, enforcer, stylesheet reader and style count |
-| 2 | Data stores: messages, documents, artifacts, boards and the library, with the [`worker`](https://github.com/cloudflare/workers-rs) crate for D1, R2 and KV | Not started |
+| 2 | Data stores: messages, documents, artifacts, boards and the library, with the [`worker`](https://github.com/cloudflare/workers-rs) crate for D1, R2 and KV | Started: viewer preferences |
 | 3 | Routes and the MCP endpoint | Not started |
 | 4 | Durable Objects, queue and cron jobs, then a Rust Worker entry | Not started |
 

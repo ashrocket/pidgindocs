@@ -2,3 +2,4 @@
 
 pub mod design_check;
 mod js;
+mod viewer_preferences;

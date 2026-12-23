@@ -1,5 +1,82 @@
 /* tslint:disable */
 /* eslint-disable */
+/**
+ * The `ReadableStreamType` enum.
+ *
+ * *This API requires the following crate features to be activated: `ReadableStreamType`*
+ */
+
+export type ReadableStreamType = "bytes";
+
+export class ContainerStartupOptions {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    get enableInternet(): boolean | undefined;
+    set enableInternet(value: boolean | null | undefined);
+    entrypoint: string[];
+    env: Map<any, any>;
+}
+
+declare class IntoUnderlyingByteSource {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    cancel(): void;
+    pull(controller: ReadableByteStreamController): Promise<any>;
+    start(controller: ReadableByteStreamController): void;
+    readonly autoAllocateChunkSize: number;
+    readonly type: ReadableStreamType;
+}
+export type { IntoUnderlyingByteSource };
+
+declare class IntoUnderlyingSink {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    abort(reason: any): Promise<any>;
+    close(): Promise<any>;
+    write(chunk: any): Promise<any>;
+}
+export type { IntoUnderlyingSink };
+
+declare class IntoUnderlyingSource {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    cancel(): void;
+    pull(controller: ReadableStreamDefaultController): Promise<any>;
+}
+export type { IntoUnderlyingSource };
+
+/**
+ * Configuration options for Cloudflare's minification features:
+ * <https://www.cloudflare.com/website-optimization/>
+ */
+export class MinifyConfig {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    css: boolean;
+    html: boolean;
+    js: boolean;
+}
+
+export class R2Range {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    get length(): number | undefined;
+    set length(value: number | null | undefined);
+    get offset(): number | undefined;
+    set offset(value: number | null | undefined);
+    get suffix(): number | undefined;
+    set suffix(value: number | null | undefined);
+}
+
+declare function __wbg_reset_state(): void;
+
+export function __worker_init_state(): any;
 
 export function categoryForProperty(property: string): string | undefined;
 
@@ -10,6 +87,8 @@ export function categoryForProperty(property: string): string | undefined;
 export function colorDistance(a: string, b: string): number;
 
 export function customProperties(declarations: any): any;
+
+export function defaultViewerPreferences(): any;
 
 export function enforce(system: any, subject: any): any;
 
@@ -24,6 +103,13 @@ export function extractColors(value: string): string[];
  * The first family in a font-family list: unquoted, lower case, white space collapsed.
  */
 export function firstFontFamily(raw: string): string | undefined;
+
+/**
+ * Names of the preferences that artifact frames may read.
+ */
+export function framePreferenceNames(): string[];
+
+export function getViewerPreferences(db: any, user_id: string): Promise<any>;
 
 /**
  * The targets of the @import statements in stylesheet text, as written.
@@ -76,9 +162,16 @@ export function parseLengthPx(raw: string): number | undefined;
 export function resolveVars(values: string[], vars: any): string[];
 
 /**
+ * Stores each preference in the patch and returns the viewer's preferences afterwards.
+ */
+export function setViewerPreferences(db: any, user_id: string, patch: any): Promise<any>;
+
+/**
  * `places` holds the sample text of each declaration, or undefined to use its selector.
  */
 export function usesFromCss(declarations: any, vars: any, places?: string[] | null): any;
+
+export function validateViewerPreferencePatch(input: any): any;
 
 /**
  * The verdict for a score, the findings and how many categories were checked.
@@ -89,13 +182,52 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_containerstartupoptions_free: (a: number, b: number) => void;
+    readonly __wbg_get_containerstartupoptions_enableInternet: (a: number) => number;
+    readonly __wbg_get_containerstartupoptions_entrypoint: (a: number) => [number, number];
+    readonly __wbg_get_containerstartupoptions_env: (a: number) => any;
+    readonly __wbg_get_minifyconfig_css: (a: number) => number;
+    readonly __wbg_get_minifyconfig_html: (a: number) => number;
+    readonly __wbg_get_minifyconfig_js: (a: number) => number;
+    readonly __wbg_get_r2range_length: (a: number) => [number, number];
+    readonly __wbg_get_r2range_offset: (a: number) => [number, number];
+    readonly __wbg_get_r2range_suffix: (a: number) => [number, number];
+    readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
+    readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void;
+    readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
+    readonly __wbg_minifyconfig_free: (a: number, b: number) => void;
+    readonly __wbg_r2range_free: (a: number, b: number) => void;
+    readonly __wbg_set_containerstartupoptions_enableInternet: (a: number, b: number) => void;
+    readonly __wbg_set_containerstartupoptions_entrypoint: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_containerstartupoptions_env: (a: number, b: any) => void;
+    readonly __wbg_set_minifyconfig_css: (a: number, b: number) => void;
+    readonly __wbg_set_minifyconfig_html: (a: number, b: number) => void;
+    readonly __wbg_set_minifyconfig_js: (a: number, b: number) => void;
+    readonly __wbg_set_r2range_length: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_r2range_offset: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_r2range_suffix: (a: number, b: number, c: number) => void;
+    readonly __worker_init_state: () => any;
     readonly categoryForProperty: (a: number, b: number) => [number, number];
     readonly colorDistance: (a: number, b: number, c: number, d: number) => number;
     readonly customProperties: (a: any) => [number, number, number];
+    readonly defaultViewerPreferences: () => [number, number, number];
     readonly enforce: (a: any, b: any) => [number, number, number];
     readonly extractColors: (a: number, b: number) => [number, number];
     readonly firstFontFamily: (a: number, b: number) => [number, number];
+    readonly framePreferenceNames: () => [number, number];
+    readonly getViewerPreferences: (a: any, b: number, c: number) => any;
     readonly importTargets: (a: number, b: number) => [number, number];
+    readonly init: () => void;
+    readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
+    readonly intounderlyingbytesource_cancel: (a: number) => void;
+    readonly intounderlyingbytesource_pull: (a: number, b: any) => any;
+    readonly intounderlyingbytesource_start: (a: number, b: any) => void;
+    readonly intounderlyingbytesource_type: (a: number) => number;
+    readonly intounderlyingsink_abort: (a: number, b: any) => any;
+    readonly intounderlyingsink_close: (a: number) => any;
+    readonly intounderlyingsink_write: (a: number, b: any) => any;
+    readonly intounderlyingsource_cancel: (a: number) => void;
+    readonly intounderlyingsource_pull: (a: number, b: any) => any;
     readonly isGenericFontFamily: (a: number, b: number) => number;
     readonly mergeUses: (a: any) => [number, number, number];
     readonly nearestToken: (a: any, b: number, c: number, d: any) => [number, number, number];
@@ -108,14 +240,19 @@ export interface InitOutput {
     readonly parseFontShorthand: (a: number, b: number) => [number, number, number];
     readonly parseLengthPx: (a: number, b: number) => [number, number];
     readonly resolveVars: (a: number, b: number, c: any) => [number, number, number, number];
+    readonly setViewerPreferences: (a: any, b: number, c: number, d: any) => any;
     readonly usesFromCss: (a: any, b: any, c: number, d: number) => [number, number, number];
+    readonly validateViewerPreferencePatch: (a: any) => [number, number, number];
     readonly verdictFor: (a: number, b: any, c: number) => [number, number, number, number];
+    readonly wasm_bindgen_5d7742697f8c3370___convert__closures_____invoke___js_sys_3e285aaee51f0cc___Function_fn_wasm_bindgen_5d7742697f8c3370___JsValue_____wasm_bindgen_5d7742697f8c3370___sys__Undefined___js_sys_3e285aaee51f0cc___Function_fn_wasm_bindgen_5d7742697f8c3370___JsValue_____wasm_bindgen_5d7742697f8c3370___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_5d7742697f8c3370___convert__closures_____invoke___wasm_bindgen_5d7742697f8c3370___JsValue__core_7d5f0a2ba6a62c33___result__Result_____wasm_bindgen_5d7742697f8c3370___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_destroy_closure: (a: number, b: number) => void;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;

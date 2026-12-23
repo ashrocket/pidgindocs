@@ -13,5 +13,6 @@ fi
 # Keep local paths out of the module, so every machine builds the same bytes.
 export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$PWD=/pidgincore"
 cargo build --release --locked --target wasm32-unknown-unknown
+rm -rf ../src/core/wasm/snippets
 wasm-bindgen --target web --remove-name-section --remove-producers-section \
   --out-dir ../src/core/wasm target/wasm32-unknown-unknown/release/pidgincore.wasm

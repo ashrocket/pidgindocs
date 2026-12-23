@@ -55,3 +55,28 @@ pub fn from_js<T: DeserializeOwned>(value: JsValue) -> Result<T, JsError> {
 pub fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
     Ok(value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())?)
 }
+
+/// An error that a storage function throws to JavaScript.
+pub struct Failure(JsValue);
+
+impl From<worker::Error> for Failure {
+    /// Keeps D1's own error, because callers read its text, such as "UNIQUE constraint failed".
+    fn from(error: worker::Error) -> Self {
+        Self(match error {
+            worker::Error::D1(error) => AsRef::<JsValue>::as_ref(&error).clone(),
+            other => other.into(),
+        })
+    }
+}
+
+impl From<JsError> for Failure {
+    fn from(error: JsError) -> Self {
+        Self(error.into())
+    }
+}
+
+impl From<Failure> for JsValue {
+    fn from(failure: Failure) -> Self {
+        failure.0
+    }
+}
