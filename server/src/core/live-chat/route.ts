@@ -4,14 +4,27 @@ import { sha256Hex } from "../auth-utils";
 import type { Env } from "../types";
 import { idPattern, LIVE_CHAT_PROTOCOL, parseAfter, validLogKey } from "./protocol";
 
+const POST_QUANTUM_GROUP = "X25519MLKEM768";
+
+/**
+ * Cloudflare reports the group that the client negotiated with its edge. Only the hybrid
+ * post-quantum group passes: classical, "UNK", "NONE" and missing values are all refused.
+ * The field is newer than the installed workers-types, hence the cast.
+ */
+function isPostQuantum(request: Request): boolean {
+  const cf = request.cf as { tlsClientKeyExchangeGroup?: unknown } | undefined;
+  return cf?.tlsClientKeyExchangeGroup === POST_QUANTUM_GROUP;
+}
+
 export async function handleAgentLiveChat(request: Request, env: Env, projectId: string): Promise<Response> {
   const refuse = (status: number, error: string) => Response.json({ ok: false, error }, { status, headers: { "Cache-Control": "private, no-store" } });
   if (request.method !== "GET") return refuse(405, "method_not_allowed");
   if (!idPattern.test(projectId)) return refuse(404, "not_found");
   const url = new URL(request.url);
-  if (url.protocol !== "https:" && !(
-    env.ENVIRONMENT === "development" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
-  )) return refuse(403, "https_required");
+  const localDev = url.protocol === "http:" && env.ENVIRONMENT === "development"
+    && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !localDev) return refuse(403, "https_required");
+  if (!localDev && !isPostQuantum(request)) return refuse(403, "post_quantum_required");
   if ([...url.searchParams.keys()].some(k => k !== "after") || url.searchParams.getAll("after").length > 1) {
     return refuse(400, "invalid_query");
   }

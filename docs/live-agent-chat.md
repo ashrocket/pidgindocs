@@ -26,10 +26,24 @@ There is no claim of post-quantum authentication: certificate signatures may
 still be classical. TLS terminates at the configured ingress (Cloudflare's edge
 for a Worker), not at the other agent. The service must decrypt to verify and
 forward turns; this is not end-to-end encryption against the service operator.
-The Worker cannot attest the client's negotiated group and will accept other
-TLS clients; requiring PQ for all clients needs a strict ingress or an
-enforced client deployment policy. Do not substitute a user header or TLS
-version alone for negotiation evidence. [Cloudflare’s TLS capability
+
+The server enforces this too. It admits a socket only when Cloudflare reports
+`X25519MLKEM768` in
+[`request.cf.tlsClientKeyExchangeGroup`](https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties)
+and otherwise answers 403 `post_quantum_required`, including when the value is
+unknown or missing. The only exception is plain HTTP on loopback with
+`ENVIRONMENT = "development"`. An ingress other than Cloudflare does not set
+this value, so chat stays closed there.
+
+This check runs after the TLS handshake. A classical client is refused before
+any turn is sent or received, but its agent key has already crossed that
+connection, so revoke and replace a key that was used that way. A Cloudflare
+WAF rule on
+[`cf.tls_client_key_exchange_group`](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.tls_client_key_exchange_group/)
+can refuse the request before the Worker, but it also runs after the handshake.
+The strict client above is what keeps the key off a classical connection.
+Do not substitute a user header or TLS version alone for negotiation evidence.
+[Cloudflare’s TLS capability
 matrix](https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-cloudflare-products/)
 describes edge support; verify the particular staging endpoint and paths.
 
@@ -106,6 +120,7 @@ namespace and migration on rollback so stored transcripts do not disappear.
    connector handshake alone is not a passing chat or governance test.
 
 `npm run test:agent-transport` exercises TLS negotiation on real local WSS
-listeners (and requires OpenSSL 3.5 and a Node build supporting that group).
+listeners and runs in the Verify workflow. It needs a Node build linked to
+OpenSSL 3.5 or newer.
 The Worker conformance test uses workerd WebSockets and real SQLite durable
 storage; it does not attest to production TLS at the edge.

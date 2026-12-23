@@ -31,8 +31,12 @@ async function team() {
   return { p, t, agent };
 }
 
-async function connect(project: string, key: string, after = 0, base = "") {
+const HYBRID = "X25519MLKEM768";
+const PQ = { tlsClientKeyExchangeGroup: HYBRID };
+
+async function connect(project: string, key: string, after = 0, base = "", cf: Record<string, string> = PQ) {
   const req = new Request(`https://cloud.example${base}/api/agent-chat/${project}?after=${after}`, {
+    cf,
     headers: { Authorization: "Agent " + key, Upgrade: "websocket", "Sec-WebSocket-Protocol": "pidgin-agent-chat.v1" },
   });
   return app.fetch(req, {...env,BASE_PATH:base}, createExecutionContext());
@@ -99,4 +103,36 @@ it("does not admit foreign teams, accept read-only sends, or deliver after key r
   expect(await an()).toMatchObject({type:"turn",seq:1});
   expect(await closed).toBe(4001);
   aw.close();
+});
+
+it("refuses every connection that Cloudflare does not report as post-quantum", async () => {
+  const { p, agent } = await team();
+  const { key } = await agent();
+  const groups = ["X25519", "P-256", "UNK", "NONE", "", "x25519mlkem768"];
+  for (const cf of [...groups.map(tlsClientKeyExchangeGroup => ({ tlsClientKeyExchangeGroup })), {}]) {
+    for (const base of ["", "/fictional-solo"]) {
+      const res = await connect(p, key, 0, base, cf);
+      expect(res.status, JSON.stringify(cf)).toBe(403);
+      expect(await res.json()).toEqual({ ok: false, error: "post_quantum_required" });
+    }
+  }
+});
+
+it("skips the post-quantum check only for plain HTTP on loopback in development", async () => {
+  const { p, agent } = await team();
+  const { key } = await agent();
+  const open = async (origin: string, ENVIRONMENT: string) => {
+    const req = new Request(`${origin}/api/agent-chat/${p}`, {
+      headers: { Authorization: "Agent " + key, Upgrade: "websocket", "Sec-WebSocket-Protocol": "pidgin-agent-chat.v1" },
+    });
+    return app.fetch(req, { ...env, ENVIRONMENT }, createExecutionContext());
+  };
+  const local = await open("http://localhost:8787", "development");
+  expect(local.status).toBe(101);
+  local.webSocket!.accept();
+  local.webSocket!.close();
+  expect((await open("https://cloud.example", "development")).status).toBe(403);
+  expect((await open("https://localhost", "development")).status).toBe(403);
+  expect((await open("http://localhost:8787", "production")).status).toBe(403);
+  expect((await open("http://cloud.example", "development")).status).toBe(403);
 });
