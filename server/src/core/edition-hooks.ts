@@ -118,6 +118,14 @@ export interface ProductIdentity {
   houseColors: string;
   /** The default email From header, used only when neither RESEND_FROM nor MAIL_FROM is set. */
   mailFrom: string;
+  /** An absolute https URL of a square logo shown at the top of every email; none shows the name only. */
+  mailLogo?: string;
+  /** The wordmark text beside the logo in email headers, as the product's site sets it; none shows the name. */
+  mailWordmark?: string;
+  /** Colors of a thin band of colors across the top of every email, left to right; none draws no band. */
+  mailBand?: string[];
+  /** Email colors that differ from the core theme, by theme role (ink, primary, sand…); none keeps the core theme. */
+  mailColors?: Partial<Record<"ink" | "muted" | "dim" | "paper" | "sand" | "surface" | "line" | "borderLight" | "primary" | "primaryDeep", string>>;
 }
 
 /**
