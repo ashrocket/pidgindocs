@@ -33,6 +33,11 @@ describe("MCP tool listing", () => {
     expect(new Set(titles).size).toBe(titles.length);
   });
 
+  it("offers audio publishing for finished files only, because the directories refuse text-to-speech tools", async () => {
+    const audio = (await rpc("tools/list")).tools.find((tool: { name: string }) => tool.name === "pidgin_publish_audio");
+    expect(Object.keys(audio.inputSchema.properties).sort()).toEqual(["audio_url", "title"]);
+  });
+
   it("titles a tool from its name, with exceptions where the name is unclear", () => {
     expect(toolTitle("pidgin_list_documents")).toBe("List documents");
     expect(toolTitle("pidgin_count")).toBe("Count messages");

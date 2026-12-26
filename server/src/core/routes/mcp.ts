@@ -84,9 +84,8 @@ import { fanOutChatMessage } from "../chat/fanout";
 import { createMessage, createOrFoldStatus, MessageBlockInputError, type CreateMessageInput, type CreateMessageResult } from "../messages/store";
 import { deleteMessageForUser } from "./messages";
 import { resolveAgentCredential } from "../agent-board";
-import { AudioInputError, createNarration, parseVoice, storeAudioFromUrl } from "../audio/service";
+import { AudioInputError, storeAudioFromUrl } from "../audio/service";
 import { AudioCursorError, listAudioItems } from "../audio/store";
-import type { DocumentFormat } from "../audio/text";
 import { agentBoardTools, AGENT_ONLY_BOARD_TOOLS, callAgentBoardTool, HELP_TOOL_NAME } from "./mcp-agent-board";
 import { callEventTool, eventToolsFor, isEventTool } from "../events/mcp-tools";
 import { appHref } from "../base-path";
@@ -504,23 +503,14 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_publish_audio",
     description:
-      "Publish audio to the user's __PRODUCT__ Audio library. Send exactly one of: `document` (text to read aloud: Markdown, HTML or plain text), `document_id` (an existing __PRODUCT__ document), or `audio_url` (an https link to an MP3, M4A or WAV file the server fetches). A document that reads in 3 minutes or less is read aloud as written with ElevenLabs; a longer one is summarized first and the summary is read aloud. A document returns status \"processing\" at once; poll with pidgin_list_audio or open web_url. An audio_url returns status \"ready\". To upload a local file, use the HTTP API (see /__SLUG__-audio). Only MP3, M4A and WAV play in Safari and on iPhone.",
+      "Add a finished audio file to the user's __PRODUCT__ Audio library. `audio_url` is an https link to an MP3, M4A or WAV file (up to 100 MB), which the server fetches and stores. This tool does not generate speech. To upload a local file, use the HTTP API (see /__SLUG__-audio).",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", maxLength: 300, description: "Display title. For document_id the document's title is the default." },
-        document: { type: "string", minLength: 1, description: "Text to read aloud. Mutually exclusive with document_id and audio_url." },
-        document_id: { type: "string", description: "Id of an existing __PRODUCT__ document of this user." },
         audio_url: { type: "string", description: "https URL of an MP3, M4A or WAV file (up to 100 MB)." },
-        format: { type: "string", enum: ["markdown", "html", "text"], description: "Format of `document`. Default: detected." },
-        voice: { type: "string", description: "ElevenLabs voice id. Default: the server's voice." },
-        mode: {
-          type: "string",
-          enum: ["auto", "full", "summary"],
-          default: "auto",
-          description: "A hint only. The reading time decides: 3 minutes or less is read in full, longer is summarized.",
-        },
+        title: { type: "string", maxLength: 300, description: "Display title." },
       },
+      required: ["audio_url"],
       additionalProperties: false,
     },
   },
@@ -1677,29 +1667,11 @@ async function callTool(
 
     case "pidgin_publish_audio": {
       try {
-        const inputs = (["document", "document_id", "audio_url"] as const).filter((key) => optionalString(args, key));
-        if (inputs.length !== 1) {
-          throw new AudioInputError("Send exactly one of document, document_id or audio_url");
+        const audioUrl = optionalString(args, "audio_url");
+        if (!audioUrl || optionalString(args, "document") || optionalString(args, "document_id")) {
+          throw new AudioInputError("Send audio_url, a link to a finished audio file. This tool does not read documents aloud");
         }
-        const mode = optionalString(args, "mode");
-        if (mode && mode !== "auto" && mode !== "full" && mode !== "summary") {
-          throw new AudioInputError('mode must be "auto", "full" or "summary"');
-        }
-        const format = optionalString(args, "format");
-        if (format && format !== "markdown" && format !== "html" && format !== "text") {
-          throw new AudioInputError('format must be "markdown", "html" or "text"');
-        }
-        const title = optionalString(args, "title");
-        const audio =
-          inputs[0] === "audio_url"
-            ? await storeAudioFromUrl(env, userId, optionalString(args, "audio_url") as string, title)
-            : await createNarration(env, userId, {
-                title,
-                document: optionalString(args, "document"),
-                documentId: optionalString(args, "document_id"),
-                format: format as DocumentFormat | undefined,
-                voice: parseVoice(optionalString(args, "voice")),
-              });
+        const audio = await storeAudioFromUrl(env, userId, audioUrl, optionalString(args, "title"));
         return toolResult(
           audio.status === "ready"
             ? `Published audio "${audio.title}": ${env.WORKER_URL}${audio.web_url}`
