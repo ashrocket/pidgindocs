@@ -3,7 +3,7 @@ import { loadA2uiResponse } from "../a2ui/store";
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
 import { editionUiResources } from "../edition-hooks";
-import { listedAnnotations } from "../mcp-annotations";
+import { listedAnnotations, toolTitle } from "../mcp-annotations";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { editionMcpWriteRefusal, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
 import { clientToolName, clientToolText, productSchemaText, sourceToolName } from "../wire-names";
@@ -354,7 +354,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_publish_document",
     description:
-      "Publish a document to __PRODUCT__. Prefer markdown — the server typesets it with a document style (design system), and ```mermaid fences render as diagrams. Pick a style from pidgin_list_design_systems and WRITE THE MARKDOWN IN THAT STYLE'S VOICE. Raw html bypasses typesetting and cannot use design_system/enhance/instructions. To edit a document, publish a new version: pass doc_id (any version's id) and base_version (its doc_version from pidgin_get_document). The new version gets a new id and URL, keeps the document's team, channel, visibility and kind, and becomes the latest; older versions stay readable. Only the author of the latest version or a team owner/admin can publish one; enhance is not available for a new version.",
+      "Publish a document to __PRODUCT__. Prefer markdown — the server typesets it with a document style (design system), and ```mermaid fences render as diagrams. The styles are listed by pidgin_list_design_systems; each has a suggested writing voice. Raw html bypasses typesetting and cannot use design_system/enhance/instructions. To edit a document, publish a new version: pass doc_id (any version's id) and base_version (its doc_version from pidgin_get_document). The new version gets a new id and URL, keeps the document's team, channel, visibility and kind, and becomes the latest; older versions stay readable. Only the author of the latest version or a team owner/admin can publish one; enhance is not available for a new version.",
     inputSchema: {
       type: "object",
       properties: {
@@ -377,7 +377,7 @@ const TOOLS: McpTool[] = [
         design_system: {
           type: "string",
           description:
-            "Document style name (default pidgin-editorial). List the stack with pidgin_list_design_systems — each style pairs a palette with a narrative voice; write the markdown in the voice of the style you choose. Requires markdown.",
+            "Document style name (default pidgin-editorial). List the stack with pidgin_list_design_systems — each style pairs a palette with a suggested writing voice. Requires markdown.",
         },
         enhance: {
           type: "string",
@@ -814,7 +814,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_design_systems",
     description:
-      "List the document style stack: builtin styles (each pairing a palette, typography, page effects, and a narrative `voice` to write in) plus your own design systems. Choose one before publishing markdown, and author the prose in its voice.",
+      "List the document style stack: builtin styles (each pairing a palette, typography, page effects, and a narrative `voice` to write in) plus your own design systems. A style name can be passed to pidgin_publish_document.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -2618,7 +2618,7 @@ export async function handleMcp(
       return jsonRpcResult(id, { tools: [...(agentAttempt ? agentBoardTools() : authedAgent ? [...agentBoardTools(), ...TOOLS] : [...agentBoardTools(), ...TOOLS].filter((tool) => !AGENT_ONLY_BOARD_TOOLS.has(tool.name))),
         ...ASSIGNMENT_TOOLS, ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env, agentAttempt ? "agent" : "person")]
         // The help tool is not offered on the public site, where the help API is not served either.
-        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema), annotations: listedAnnotations(tool) })) });
+        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), title: toolTitle(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema), annotations: listedAnnotations(tool) })) });
 
     // MCP Apps UI resources (ui://...) that some edition tools render in; see EditionUiResource.
     case "resources/list":
