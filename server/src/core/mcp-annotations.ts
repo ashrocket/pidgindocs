@@ -49,9 +49,10 @@ const TITLES: Record<string, string> = {
   chat_list: "List chats", chat_close: "Close chat", post_agent_board: "Post to agent board",
 };
 
-/** The human-readable title of a tool, for example "List documents" for `pidgin_list_documents`. Claude's directory requires one on every tool. */
-export function toolTitle(sourceName: string): string {
-  const name = sourceName.replace(/^pidgin_/, "");
+/** The human-readable title of a tool: its own `title` when an edition sets one, else one made from its name, for example "List documents" for `pidgin_list_documents`. Claude's directory requires one on every tool. */
+export function toolTitle(tool: { name: string; title?: unknown }): string {
+  if (typeof tool.title === "string") return tool.title;
+  const name = tool.name.replace(/^pidgin_/, "");
   const words = name.replaceAll("_", " ");
   return TITLES[name] ?? words.charAt(0).toUpperCase() + words.slice(1);
 }

@@ -39,8 +39,9 @@ describe("MCP tool listing", () => {
   });
 
   it("titles a tool from its name, with exceptions where the name is unclear", () => {
-    expect(toolTitle("pidgin_list_documents")).toBe("List documents");
-    expect(toolTitle("pidgin_count")).toBe("Count messages");
+    expect(toolTitle({ name: "pidgin_list_documents" })).toBe("List documents");
+    expect(toolTitle({ name: "pidgin_count" })).toBe("Count messages");
+    expect(toolTitle({ name: "pidgin_slate_list", title: "List slates" })).toBe("List slates");
   });
 
   it("describes the server without giving the model orders", async () => {

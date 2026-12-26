@@ -2590,7 +2590,7 @@ export async function handleMcp(
       return jsonRpcResult(id, { tools: [...(agentAttempt ? agentBoardTools() : authedAgent ? [...agentBoardTools(), ...TOOLS] : [...agentBoardTools(), ...TOOLS].filter((tool) => !AGENT_ONLY_BOARD_TOOLS.has(tool.name))),
         ...ASSIGNMENT_TOOLS, ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env, agentAttempt ? "agent" : "person")]
         // The help tool is not offered on the public site, where the help API is not served either.
-        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), title: toolTitle(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema), annotations: listedAnnotations(tool) })) });
+        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), title: toolTitle(tool), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema), annotations: listedAnnotations(tool) })) });
 
     // MCP Apps UI resources (ui://...) that some edition tools render in; see EditionUiResource.
     case "resources/list":
