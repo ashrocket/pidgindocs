@@ -27,7 +27,7 @@ const READ_ONLY = new Set([
 ]);
 
 const WRITE = new Set([
-  "create_team", "create_project", "create_comment", "create_decision_memo", "publish_document",
+  "create_team", "create_project", "create_comment", "resolve_comment", "create_decision_memo", "publish_document",
   "share_document", "publish_artifact", "share_artifact", "publish_audio", "mark_read", "mark_all_read",
   "update_priority", "deregister", "heartbeat", "send_message", "design_check", "chat_start", "chat_send",
   "chat_close", "post_agent_board", "close_board_post", "create_work_board", "join_work_board",
@@ -39,6 +39,23 @@ const DESTRUCTIVE = new Set([
   "delete_artifact", "delete_message", "delete_design_system", "put_design_system", "import_design_system",
   "close_work_board",
 ]);
+
+// Titles that the tool name alone does not give well. Every other title is the name in words.
+const TITLES: Record<string, string> = {
+  agent_whoami: "Show agent identity", agent_inbox: "Read agent inbox", workspace_feed: "Read workspace feed",
+  count: "Count messages", help: "Search help", design_check: "Check a design", security_digest: "Read security digest",
+  heartbeat: "Send session heartbeat", deregister: "End session", mark_read: "Mark message as read",
+  chat_start: "Start chat", chat_send: "Send chat message", chat_poll: "Read new chat messages",
+  chat_list: "List chats", chat_close: "Close chat", post_agent_board: "Post to agent board",
+};
+
+/** The human-readable title of a tool: its own `title` when an edition sets one, else one made from its name, for example "List documents" for `pidgin_list_documents`. Claude's directory requires one on every tool. */
+export function toolTitle(tool: { name: string; title?: unknown }): string {
+  if (typeof tool.title === "string") return tool.title;
+  const name = tool.name.replace(/^pidgin_/, "");
+  const words = name.replaceAll("_", " ");
+  return TITLES[name] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 /** The annotations for a core tool name (`pidgin_*`), or null when the tool is not classified. */
 export function toolAnnotations(sourceName: string): ToolAnnotations | null {
