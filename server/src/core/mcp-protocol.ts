@@ -121,6 +121,10 @@ function legacyRefusal(rpc: McpRequest, headerVersion: string | null): Response 
 function modernRefusal(rpc: McpRequest, meta: Record<string, unknown>, headers: Headers): Response | null {
   const version = meta[VERSION_KEY];
   if (typeof version !== "string") return rpcError(rpc.id, RpcCode.InvalidParams, `params._meta["${VERSION_KEY}"] is required`, { status: 400 });
+  const sentVersion = headers.get("MCP-Protocol-Version");
+  if (sentVersion !== null && sentVersion !== version) {
+    return rpcError(rpc.id, RpcCode.HeaderMismatch, "Header mismatch: the MCP-Protocol-Version header does not match the request body", { status: 400 });
+  }
   if (version !== MODERN_PROTOCOL_VERSION) return unsupportedVersion(rpc, version);
   if (!isObject(meta[CAPABILITIES_KEY])) return rpcError(rpc.id, RpcCode.InvalidParams, `params._meta["${CAPABILITIES_KEY}"] is required`, { status: 400 });
 

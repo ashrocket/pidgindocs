@@ -77,6 +77,12 @@ describe("MCP 2026-07-28", () => {
     }
   });
 
+  it("reports a header mismatch before an unsupported version in the body", async () => {
+    const _meta = { ...META, "io.modelcontextprotocol/protocolVersion": "2030-01-01" };
+    const { status, json } = await modern("server/discover", { _meta });
+    expect([status, json.error.code]).toEqual([400, -32020]);
+  });
+
   it("names the versions it supports when asked for another", async () => {
     const _meta = { ...META, "io.modelcontextprotocol/protocolVersion": "2030-01-01" };
     const { status, json } = await post({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta } }, { "MCP-Protocol-Version": "2030-01-01", "Mcp-Method": "tools/list" });
