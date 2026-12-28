@@ -90,6 +90,16 @@ describe("MCP 2026-07-28", () => {
     expect(json.error).toMatchObject({ code: -32022, data: { requested: "2030-01-01", supported: expect.arrayContaining([VERSION]) } });
   });
 
+  // One server address can serve many workspaces, and a host keeps a page by its ui:// address.
+  it("sends the workspace address with a tool result and never in a page", async () => {
+    for (const { uri } of (await modern("resources/list")).json.result.resources) {
+      expect((await modern("resources/read", { uri })).json.result.contents[0].text, uri).not.toContain("example.test");
+    }
+    const name = await toolNamed("_list_artifacts");
+    expect((await modern("tools/call", { name })).json.result._meta.page).toEqual({ base: "https://example.test/", tool: name });
+    expect((await modern("tools/call", { name: await toolNamed("_count") })).json.result._meta).not.toHaveProperty("page");
+  });
+
   it("answers 404 for methods that the version does not have", async () => {
     for (const method of ["ping", "initialize", "no/such"]) {
       const { status, json } = await modern(method);

@@ -3,7 +3,7 @@ import { loadA2uiResponse } from "../a2ui/store";
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
 import { listedAnnotations, toolTitle } from "../mcp-annotations";
-import { MCP_APP_MIME_TYPE, MCP_UI_EXTENSION, mcpAppResources, toolAppMeta } from "../mcp-apps";
+import { MCP_APP_MIME_TYPE, MCP_UI_EXTENSION, mcpAppResources, resultAppMeta, toolAppMeta } from "../mcp-apps";
 import { schemaErrors, withoutNulls } from "../mcp-input";
 import { negotiateLegacyVersion, originRefusal, readMcpRequest, RpcCode, rpcError, rpcResult, serverInfo, SUPPORTED_PROTOCOL_VERSIONS, type McpRequest } from "../mcp-protocol";
 import { toolCallWait } from "../mcp-rate-limit";
@@ -2648,7 +2648,7 @@ async function callMcpTool(rpc: McpRequest, caller: Caller, request: Request, en
     return rpcResult(rpc, toolResult(`Invalid arguments for ${requestedName}: ${problems.join("; ")}.`, { error: "invalid_arguments", problems }, true));
   }
   try {
-    return await runTool(rpc, name, args, caller, request, env, ctx);
+    return rpcResult(rpc, { ...await runTool(name, args, caller, request, env, ctx), ...resultAppMeta(tool, requestedName, env) });
   } catch (error) {
     // The client gets a JSON-RPC answer and no internal detail; the log has the cause.
     console.error(`MCP tool ${name} failed`, error);
@@ -2657,26 +2657,26 @@ async function callMcpTool(rpc: McpRequest, caller: Caller, request: Request, en
 }
 
 async function runTool(
-  rpc: McpRequest, name: string, args: Record<string, unknown>, caller: Caller, request: Request, env: Env, ctx?: ExecutionContext,
-): Promise<Response> {
+  name: string, args: Record<string, unknown>, caller: Caller, request: Request, env: Env, ctx?: ExecutionContext,
+): Promise<Record<string, unknown>> {
   const { agent, userId } = caller;
   if (ASSIGNMENT_TOOLS.some((tool) => tool.name === name)) {
-    return rpcResult(rpc, await callAssignmentTool(name, args, env, agent ?? { userId: caller.userId!, agentId: null }));
+    return await callAssignmentTool(name, args, env, agent ?? { userId: caller.userId!, agentId: null });
   }
   const libraryResult = await callLibraryTool({ env, request, name, args });
-  if (libraryResult) return rpcResult(rpc, toolResult(libraryResult.text, libraryResult.data, libraryResult.isError));
+  if (libraryResult) return toolResult(libraryResult.text, libraryResult.data, libraryResult.isError);
   // Edition tools (Microsoft Teams inclusions, in one edition) are handled by the edition.
   const editionResult = await editionCallWorkspaceTool({ env, request, userId, name, args });
-  if (editionResult) return rpcResult(rpc, toolResult(editionResult.text, editionResult.data, editionResult.isError));
+  if (editionResult) return toolResult(editionResult.text, editionResult.data, editionResult.isError);
   // Team events: an agent credential reads as the agent, anyone else as the person.
   if (isEventTool(name)) {
-    return rpcResult(rpc, await callEventTool(name, args, env, agent ? { kind: "agent", agentId: agent.agentId } : { kind: "user", userId: caller.userId! }));
+    return await callEventTool(name, args, env, agent ? { kind: "agent", agentId: agent.agentId } : { kind: "user", userId: caller.userId! });
   }
   if (agentBoardTools().some((tool) => tool.name === name)) {
-    return rpcResult(rpc, await callAgentBoardTool(name, args, request, env, agent ? undefined : userId));
+    return await callAgentBoardTool(name, args, request, env, agent ? undefined : userId);
   }
   // callMcpTool refused these to a caller without a person.
-  return rpcResult(rpc, await callTool(env, name, await resolveItemArgs(env, name, args, userId!), request.url, userId!, ctx));
+  return await callTool(env, name, await resolveItemArgs(env, name, args, userId!), request.url, userId!, ctx);
 }
 
 function getBearerToken(headers: Headers): string | null {
