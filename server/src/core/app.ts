@@ -1,5 +1,6 @@
 import { handleAgentLiveChat } from "./live-chat/route";
 import { handleDocumentAudience } from "./routes/document-audience";
+import { handleResendArtifactInvitation } from "./routes/artifacts";
 import { linkSegments } from "./short-links";
 // The PidginCore router: every route that the shared engine serves, in the order that it matches them.
 // An edition adds its own routes and pages through the route blocks of core/edition-routes.ts, each
@@ -610,6 +611,10 @@ export const coreRouter = {
       const artifactShareMatch = path.match(/^\/api\/artifacts\/([a-f0-9-]+)\/share$/);
       if (artifactShareMatch && method === "POST") {
         return await handleShareArtifact(request, env, artifactShareMatch[1]);
+      }
+      const artifactResendMatch = path.match(/^\/a\/([a-f0-9-]+)\/share\/resend$/);
+      if (artifactResendMatch && method === 'POST') {
+        return await handleResendArtifactInvitation(request, env, artifactResendMatch[1]);
       }
       const artifactRtMatch = path.match(/^\/api\/artifacts\/([a-f0-9-]+)\/rt\/(complete|storage)$/);
       if (artifactRtMatch && method === "POST") {
