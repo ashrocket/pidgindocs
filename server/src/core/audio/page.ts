@@ -4,7 +4,7 @@ import type { Language } from "../translation-languages";
 import { appPath } from "../base-path";
 import { editionProductName } from "../edition-hooks";
 import { navShell } from "../web/nav-shell";
-import { theme } from "../web/theme";
+import { themeVars as theme } from "../web/theme";
 import type { AudioItem } from "./store";
 import { AUDIO_INTAKE_CSS, audioIntakeMarkup, audioIntakeScript } from "./intake";
 import { intakeCatalogs } from "./intake-i18n";
@@ -20,7 +20,7 @@ export function audioLibraryPage(page: {items:AudioItem[];next_cursor:string|nul
 <style>
 :root{--ink:${theme.ink};--paper:${theme.paper};--sand:${theme.sand};--surface:${theme.surface};--muted:${theme.muted};--line:${theme.line};--primary:${theme.primary};--primary-deep:${theme.primaryDeep};--accent:${theme.accent};--error:${theme.error};--control-radius:.75rem}
 *{box-sizing:border-box}body{font:16px/1.5 system-ui;color:var(--ink);background:var(--sand);margin:0}main{max-width:632px;margin:0 auto;padding:24px 16px}.card,article.audio-item{padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--paper);margin:16px 0}audio{width:100%}a{color:var(--primary)}h1{font-size:1.5rem;letter-spacing:-.035em}h2{font-size:1rem;overflow-wrap:anywhere;margin:0 0 .5rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:.75rem;background:var(--paper);color:var(--primary);padding:.625rem 1rem;cursor:pointer}button:disabled{opacity:.55;cursor:default}#msg{font-size:.875rem;color:var(--muted)}#msg:empty{display:none}#msg.err{color:var(--error)}.rename-form{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.75rem 0}.rename-form[hidden]{display:none}.rename-form label{width:100%;font-size:.8125rem}.rename-form input{min-width:0;flex:1;min-height:44px;font:inherit;border:1px solid var(--line);border-radius:.75rem;padding:.625rem .75rem}.rename-toggle{font-size:.8125rem;padding:.5rem .75rem}main :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-${AUDIO_REPLY_CSS}${AUDIO_INTAKE_CSS}</style></head><body>${navShell({nonce,base,userId})}<main><a href="${appPath(base,"/")}">${t("Inbox")}</a><h1>${t("Audio")}</h1>${audioIntakeMarkup(language)}<p id="msg" role="status" aria-live="polite"></p><div id="audio-list"></div><button id="audio-more" hidden>${t("Show more")}</button><p id="audio-notice" role="status"></p></main>
+${AUDIO_REPLY_CSS}${AUDIO_INTAKE_CSS}</style></head><body>${navShell({nonce,base,userId})}<main><h1>${t("Audio")}</h1>${audioIntakeMarkup(language)}<p id="msg" role="status" aria-live="polite"></p><div id="audio-list"></div><button id="audio-more" hidden>${t("Show more")}</button><p id="audio-notice" role="status"></p></main>
 <script nonce="${nonce}">${audioReplyScript(base)}${audioIntakeScript(base)}
 (function(){var data=${data},base=${JSON.stringify(base)},labels=${JSON.stringify(labels).replace(/</g,"\\u003c")},list=document.getElementById('audio-list'),more=document.getElementById('audio-more'),items={},nodes={},revisions={},msg=document.getElementById('msg');
 function el(tag,text){var node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}

@@ -1,0 +1,17 @@
+{
+  "name": "browser-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "turndown": "7.2.5",
+    "turndown-plugin-gfm": "1.0.2"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}
