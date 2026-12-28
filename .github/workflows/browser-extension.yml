@@ -1,0 +1,54 @@
+name: Browser extension
+
+on:
+  pull_request:
+    paths: [clients/browser/**, .github/workflows/browser-extension.yml]
+  push:
+    branches: [main]
+    paths: [clients/browser/**, .github/workflows/browser-extension.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: clients/browser
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: clients/browser/dist/extension.zip
+
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - run: ./package-safari.sh
+      - name: Build the Safari app for Mac and iPhone
+        run: |
+          project=$(find dist/safari -name '*.xcodeproj' | head -1)
+          xcodebuild -project "$project" -list
+          for platform in macOS iOS; do
+            scheme=$(xcodebuild -project "$project" -list | grep -o "[^ ].*($platform)" | tail -1)
+            destination="generic/platform=$platform"
+            [ "$platform" = iOS ] && destination='generic/platform=iOS Simulator'
+            xcodebuild -project "$project" -scheme "$scheme" -destination "$destination" CODE_SIGNING_ALLOWED=NO -quiet build
+          done

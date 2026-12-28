@@ -150,6 +150,10 @@ describe("MCP messages", () => {
     expect((await legacy("ping", {}, { Origin: "https://evil.test" })).status).toBe(403);
     expect((await legacy("ping", {}, { Origin: "null" })).status).toBe(403);
     expect((await legacy("ping", {}, { Origin: "https://example.test" })).status).toBe(200);
+    // Installed browser extensions are apps, not websites.
+    expect((await legacy("ping", {}, { Origin: "chrome-extension://abcdefghijklmnop" })).status).toBe(200);
+    expect((await legacy("ping", {}, { Origin: "safari-web-extension://0F3A-1" })).status).toBe(200);
+    expect((await legacy("ping", {}, { Origin: "https://chrome-extension.evil.test" })).status).toBe(403);
   });
 });
 
