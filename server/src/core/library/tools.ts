@@ -11,7 +11,7 @@ export const LIBRARY_TOOLS: EditionMcpTool[] = [
   {
     name: "pidgin_save_library_project",
     description:
-      "Create a library project, or update one when id is given. sources lists agent project labels (instance project names, case-insensitive) that auto-file matching documents and artifacts, past and future; a label belongs to one project. Prefer reusing an existing project from pidgin_get_library.",
+      "Create a library project, or update one when id is given. sources lists agent project labels (instance project names, case-insensitive) that auto-file matching documents and artifacts, past and future; a label belongs to one project.",
     inputSchema: {
       type: "object",
       properties: {
@@ -60,7 +60,7 @@ export const LIBRARY_TOOLS: EditionMcpTool[] = [
   {
     name: "pidgin_search_library",
     description:
-      "Search the user's private library (their documents and artifacts) by meaning: the search routes the query through projects, items, and sections, then scores each source passage for usefulness from 0 to 3 and keeps passages at 1.5 or more. Returns passages with item type/id, title, section path, and scores. Results can be empty and are not exhaustive. Write a self-contained query. New or changed items are indexed on demand; index.pending counts items not yet searchable.",
+      "Search the user's private library (their documents and artifacts) by meaning: the search routes the query through projects, items, and sections, then scores each source passage for usefulness from 0 to 3 and keeps passages at 1.5 or more. Returns passages with item type/id, title, section path, and scores. Results can be empty and are not exhaustive. New or changed items are indexed on demand; index.pending counts items not yet searchable.",
     inputSchema: {
       type: "object",
       properties: {

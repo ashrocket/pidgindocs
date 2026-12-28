@@ -612,7 +612,7 @@ export interface ArtifactPage {
   hasMore: boolean;
 }
 
-function encodeCursor(updatedAt: string, id: string): string {
+export function encodeCursor(updatedAt: string, id: string): string {
   return btoa(JSON.stringify({ updatedAt, id }))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")

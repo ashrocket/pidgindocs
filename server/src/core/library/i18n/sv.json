@@ -1,6 +1,5 @@
 {
   "Library": "Bibliotek",
-  "Back to home": "Till startsidan",
   "Projects": "Projekt",
   "Tags": "Taggar",
   "Recent items": "Senaste materialet",
@@ -43,5 +42,9 @@
   "Select item": "Välj {{title}}",
   "Filing suggestion": "{{title}} → {{project}} ({{confidence}} %)",
   "Search help": "Sökning och svar använder arbetsytans AI-utrymme.",
-  "Load more": "Visa allt material"
+  "Load more": "Visa allt material",
+  "All": "Alla",
+  "Documents": "Dokument",
+  "Apps": "Appar",
+  "Organize": "Ordna"
 }

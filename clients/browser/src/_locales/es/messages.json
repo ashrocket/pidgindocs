@@ -1,0 +1,107 @@
+{
+  "workspaceLabel": {
+    "message": "Dirección del espacio de trabajo"
+  },
+  "example": {
+    "message": "Por ejemplo:"
+  },
+  "connect": {
+    "message": "Conectar"
+  },
+  "badAddress": {
+    "message": "Escribe la dirección de tu espacio de trabajo."
+  },
+  "needsPermission": {
+    "message": "Permite el acceso a esta dirección para conectar."
+  },
+  "cannotReach": {
+    "message": "Ningún espacio de trabajo respondió en esta dirección. Revísala e inténtalo de nuevo."
+  },
+  "connected": {
+    "message": "Conectado. Puedes cerrar esta pestaña y usar la extensión desde la barra de herramientas."
+  },
+  "signInDenied": {
+    "message": "No permitiste la conexión."
+  },
+  "signInFailed": {
+    "message": "No se completó el inicio de sesión. Inténtalo de nuevo."
+  },
+  "signedOut": {
+    "message": "La conexión terminó. Vuelve a conectar."
+  },
+  "disconnect": {
+    "message": "Desconectar"
+  },
+  "tabSave": {
+    "message": "Guardar"
+  },
+  "tabInbox": {
+    "message": "Bandeja"
+  },
+  "tabSearch": {
+    "message": "Buscar"
+  },
+  "titleLabel": {
+    "message": "Título"
+  },
+  "whatLabel": {
+    "message": "Qué guardar"
+  },
+  "kindPage": {
+    "message": "Texto de la página"
+  },
+  "kindSelection": {
+    "message": "Selección"
+  },
+  "kindLink": {
+    "message": "Solo el enlace"
+  },
+  "noteLabel": {
+    "message": "Nota (opcional)"
+  },
+  "projectLabel": {
+    "message": "Quién puede leerlo"
+  },
+  "onlyMe": {
+    "message": "Solo yo"
+  },
+  "save": {
+    "message": "Guardar"
+  },
+  "saved": {
+    "message": "Guardado."
+  },
+  "saveFailed": {
+    "message": "No se guardó."
+  },
+  "open": {
+    "message": "Abrir"
+  },
+  "noPage": {
+    "message": "Abre una página web para guardarla."
+  },
+  "asks": {
+    "message": "Espera tu respuesta"
+  },
+  "inboxEmpty": {
+    "message": "Aún no hay mensajes"
+  },
+  "searchLabel": {
+    "message": "Buscar documentos"
+  },
+  "searchButton": {
+    "message": "Buscar"
+  },
+  "searchEmpty": {
+    "message": "Ningún documento coincide"
+  },
+  "menu_page": {
+    "message": "Guardar esta página"
+  },
+  "menu_selection": {
+    "message": "Guardar la selección"
+  },
+  "menu_link": {
+    "message": "Guardar este enlace"
+  }
+}

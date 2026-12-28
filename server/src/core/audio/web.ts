@@ -1,6 +1,7 @@
 import { translationLanguages, type Language } from "../translation-languages";
 import { basePath } from "../base-path";
-import { editionLoginPage } from "../edition-hooks";
+import { withAppShell } from "../web/app-shell";
+import { editionLoginPage, editionShell } from "../edition-hooks";
 import { resolveCallerUserId } from "../middleware";
 import type { Env } from "../types";
 import { lookupAudio } from "./service";
@@ -21,5 +22,6 @@ export async function renderAudio(request: Request, env: Env, path: string): Pro
   }
   const requested=new URL(request.url).searchParams.get("lang")??request.headers.get("Accept-Language")?.split(",")[0]?.split("-")[0]??"en";
   const language=translationLanguages(env).includes(requested as Language)?requested as Language:"en";
-  return audioLibraryPage(page,{language,base:basePath(env),userId});
+  const base=basePath(env);
+  return withAppShell(audioLibraryPage(page,{language,base,userId}),editionShell(env,{base}),{base,activeMenu:"audio"});
 }

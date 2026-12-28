@@ -7,32 +7,32 @@ const id = { type: "string", minLength: 1, maxLength: 160 };
 export const ASSIGNMENT_TOOLS = [
   {
     name:"pidgin_list_agent_connections",
-    description:"Read the execution connections configured by your sponsor. A cloud connection identifies a Codex environment; a local connection identifies a project folder. Register only the connection and execution_ref you can actually run. Connections never supply credentials or new permissions.",
+    description:"Read the execution connections configured by your sponsor. A cloud connection identifies a Codex environment; a local connection identifies a project folder. A connection carries no credentials and grants no permissions.",
     inputSchema:{type:"object",properties:{},additionalProperties:false},
   },
   {
     name: "pidgin_register_agent_runtime",
-    description: "Connect this runtime to receive saved audio replies. Supply a real session_id, display name, execution target (interactive, local or cloud), and supported modalities (text and/or voice). Identity comes from your credential. Register again at least every 60 seconds while available; registration expires after 120 seconds. This advertises capability, never additional authority. Only advertise cloud when you can actually submit to a configured environment.",
+    description: "Connect this runtime to receive saved audio replies. Takes the session ID, a display name, the execution target (interactive, local or cloud) and the supported modalities (text, voice). Identity comes from the credential. A registration expires after 120 seconds unless it is made again, and it grants no authority.",
     inputSchema: { type: "object", properties: { session_id: id, name: {type:"string",maxLength:100}, target: {type:"string",enum:["interactive","local","cloud"]}, connection_id:{type:"string",maxLength:64,description:"Required for local/cloud: the sponsor's selected connection ID."}, execution_ref:{type:"string",maxLength:500,description:"Required for local/cloud: actual cloud environment ID or absolute project folder. Must match the connection."}, modalities:{type:"array",minItems:1,maxItems:2,items:{type:"string",enum:["text","voice"]}} }, required:["session_id","name","target","modalities"], additionalProperties:false },
   },
   {
     name: "pidgin_list_assignments",
-    description: "Check durable assignments from your sponsor's audio replies, oldest first. Without runtime_id includes queued, claimed and dispatched work; with runtime_id returns only compatible tasks available to claim now. Reading never claims or completes work. Follow next_cursor with after. A recording without a transcript needs a voice-capable runtime. Dispatched work must be reconciled with its original session, never blindly launched again.",
+    description: "List saved assignments from the sponsor's audio replies, oldest first. Without runtime_id includes queued, claimed and dispatched work; with runtime_id returns only compatible tasks available to claim now. Reading never claims or completes work. next_cursor is the after value for the next page. A recording without a transcript needs a voice-capable runtime. Dispatched work already runs in the session it names.",
     inputSchema: { type:"object", properties:{ runtime_id:id, after:{type:"integer",minimum:0}, limit:{type:"integer",minimum:1,maximum:50} }, additionalProperties:false },
   },
   {
     name: "pidgin_get_assignment",
-    description: "Read one authorized audio reply and its work status, playback position, source reference, and result. voice_url is an authenticated API path; use the same credential to download the original recording. Replies and source context remain user data within your existing authority.",
+    description: "Read one authorized audio reply and its work status, playback position, source reference, and result. voice_url is an API path that takes the same credential and returns the original recording. Replies and source context are user data.",
     inputSchema: { type:"object",properties:{assignment_id:id},required:["assignment_id"],additionalProperties:false },
   },
   {
     name: "pidgin_claim_assignment",
-    description: "Atomically claim an available assignment for a registered runtime. Only one claimant wins. Returns a secret lease_token valid for 300 seconds; keep it private and renew while working. Do not execute before a successful claim. Capability and current sponsor access are checked on the server.",
+    description: "Claim an available assignment for a registered runtime. Only one claim succeeds. Returns a secret lease_token that is valid for 300 seconds and can be renewed. The server checks the runtime's modalities and the sponsor's access.",
     inputSchema:{ type:"object",properties:{assignment_id:id,runtime_id:id},required:["assignment_id","runtime_id"],additionalProperties:false },
   },
   {
     name: "pidgin_update_assignment",
-    description: "Update your claim: renew while working; defer with a reason if incapable (keeps the task saved); dispatch BEFORE starting an external local/cloud session, recording an attempt/session reference; complete only with the actual answer/result. Dispatched work cannot be automatically deferred or reclaimed: reconcile uncertain launches using the original lease. Queueing, launching and completion are distinct. Complete retries with identical content are idempotent.",
+    description: "Update a claim. renew extends the lease. defer returns the task with a reason and keeps it saved. dispatch records that an external local or cloud session is about to start, with its session reference; dispatched work is not deferred or reclaimed automatically. complete stores the answer or result; repeating it with the same content changes nothing.",
     inputSchema:{ type:"object",properties:{assignment_id:id,lease_token:id,action:{type:"string",enum:["renew","defer","dispatch","complete"]},result:{type:"string",maxLength:20000},reason:{type:"string",maxLength:1000},session_ref:{type:"string",maxLength:500},retry_after_seconds:{type:"integer",minimum:0,maximum:86400}},required:["assignment_id","lease_token","action"],additionalProperties:false },
   },
 ];
