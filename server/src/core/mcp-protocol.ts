@@ -70,10 +70,13 @@ function isOriginOf(url: string, origin: string): boolean {
   try { return new URL(url).origin === origin; } catch { return false; }
 }
 
+/** A browser extension is an app the person installed. No website can send one of these origins. */
+const EXTENSION_ORIGIN = /^(chrome|moz|safari-web)-extension:\/\/[^/]+$/;
+
 /** Refuses a browser page on another site (DNS rebinding). Clients that are not browsers send no Origin. */
 export function originRefusal(request: Request, deploymentUrl: string): Response | null {
   const origin = request.headers.get("Origin");
-  if (origin === null || isOriginOf(deploymentUrl, origin)) return null;
+  if (origin === null || isOriginOf(deploymentUrl, origin) || EXTENSION_ORIGIN.test(origin)) return null;
   return rpcError(null, RpcCode.InvalidRequest, "Origin not allowed", { status: 403 });
 }
 

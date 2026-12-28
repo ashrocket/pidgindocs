@@ -1,0 +1,17 @@
+{
+  "name": "PidginDocs",
+  "description": {
+    "en": "Save pages to PidginDocs, read your inbox and search your documents.",
+    "es": "Guarda páginas en PidginDocs, lee tu bandeja y busca en tus documentos.",
+    "ru": "Сохраняйте страницы в PidginDocs, читайте входящие и ищите документы.",
+    "sv": "Spara sidor i PidginDocs, läs din inkorg och sök bland dina dokument."
+  },
+  "safariBundleId": "com.pidgindocs.browser",
+  "color": "#1c5fc4",
+  "toolPrefix": "pidgin_",
+  "domain": "",
+  "defaultAddress": "https://pidgindocs.com",
+  "exampleAddress": "https://docs.example.com",
+  "hosts": ["https://pidgindocs.com/*"],
+  "optionalHosts": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
+}
