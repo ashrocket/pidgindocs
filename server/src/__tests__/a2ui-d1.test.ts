@@ -105,6 +105,19 @@ describe("A2UI protocol checks", () => {
     expect(() => prepareA2uiSurface(bad({ close_action: { event: {} } }), "b")).toThrow("close_action");
   });
 
+  it("accepts a step card and counts its Done button as an event", () => {
+    const steps = [{ title: "Open the feed", description: "Go home." }, { title: "Press Comment" }];
+    const card = (extensions: unknown) => [{ version: "1.0", createSurface: { surfaceId: "s", components: [
+      { id: "root", component: "Card", child: "fallback", "@metadata": { extensions } },
+      { id: "fallback", component: "Text", text: "1. Open the feed" }] } }];
+    expect(prepareA2uiSurface(card({ steps }), "b").events).toEqual([]);
+    expect(prepareA2uiSurface(card({ steps, done_action: { event: { name: "finished" } } }), "b").events)
+      .toEqual([{ name: "finished", componentId: "root" }]);
+    expect(() => prepareA2uiSurface(card({ steps: [steps[0]] }), "b")).toThrow("steps");
+    expect(() => prepareA2uiSurface(card({ steps: [steps[0], { description: "no title" }] }), "b")).toThrow("steps[1]");
+    expect(() => prepareA2uiSurface(card({ done_action: { event: { name: "finished" } } }), "b")).toThrow("done_action");
+  });
+
   it("only accepts an action the surface defines, and stamps the server's time", () => {
     const surface = prepareA2uiSurface(form(), "surface");
     expect(() => prepareA2uiAction({ name: "delete_everything", sourceComponentId: "submit", context: {} }, surface)).toThrow("not defined");

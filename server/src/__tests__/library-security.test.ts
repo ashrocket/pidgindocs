@@ -123,7 +123,7 @@ describe("Library boundaries", () => {
     for(const catalog of Object.values(libraryCatalogs))expect(Object.keys(catalog).sort()).toEqual(Object.keys(libraryCatalogs.en).sort());
     const response=(await handleLibrary(a.request('/library?lang=es'),env,'/library'))!;
     const html=await response.text();
-    expect(html).toContain('<html lang="es">');expect(html).toContain('Biblioteca');expect(html).toContain('href="/alice/"');
+    expect(html).toContain('<html lang="es">');expect(html).toContain('Biblioteca');expect(html).toContain('href="/alice/artifacts?type=document"');
     expect(html).not.toContain('<img src=x');expect(html).toContain('\\u003c/script>');
     expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
     expect(response.headers.get('Cache-Control')).toContain('no-store');

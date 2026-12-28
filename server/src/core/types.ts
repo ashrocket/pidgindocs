@@ -49,6 +49,9 @@ export interface Env {
   // https://example.com/alice. Unset or empty means the app lives at the origin root
   // (Teams tenants, self-hosted). See core/base-path.ts.
   BASE_PATH?: string;
+  // Optional OpenAI plugin domain-verification token, served at /.well-known/openai-apps-challenge.
+  // Not a secret: OpenAI reads it publicly. Unset: the path answers 404.
+  OPENAI_APPS_CHALLENGE?: string;
   // Separate browser origin used for scripted artifact iframes. Production
   // uses a dedicated worker domain.
   ARTIFACT_EMBED_ORIGIN?: string;

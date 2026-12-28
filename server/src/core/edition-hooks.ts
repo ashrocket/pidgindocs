@@ -74,6 +74,8 @@ export interface ContentStoredInput { userId: string; kind: "message" | "documen
 export interface EditionMcpTool { name: string; description: string; inputSchema: Record<string, unknown>; [key: string]: unknown }
 /** The result of an edition tool call made through people's connections. */
 export interface EditionToolResult { text: string; data?: unknown; isError?: boolean }
+/** An MCP Apps UI resource (`ui://...`, text/html;profile=mcp-app) that an edition serves for its tools. */
+export interface EditionUiResource { uri: string; name: string; description: string; html(env: Env): string }
 /** The result of an edition board tool: the API response it wraps, or a refusal message. */
 export type EditionBoardToolOutcome = { response: Response } | { error: string };
 
@@ -265,7 +267,7 @@ export interface EditionHooks {
   /** True when this edition does not serve the request: the path of a feature it does not have. Core default: false. */
   blocksRequest(env: Env, method: string, path: string): boolean;
   /** Cards for the setup page's account section (for example hosted usage). `userId` is null when no active person was found. Core default: none. */
-  accountSections(env: Env, userId: string | null): Promise<string[]>;
+  accountSections(env: Env, userId: string | null, nonce: string): Promise<string[]>;
   /** The labels in the document reader, translated; undefined for the reader's own English text. */
   readerLabels?: ReaderLabels;
   /** The response for an error that the edition throws (for example a write gate), or null to leave it to core. */
@@ -279,9 +281,11 @@ export interface EditionHooks {
   /** Handles a tool from agentBoardTools; undefined for any other tool. */
   callAgentBoardTool(input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionBoardToolOutcome | undefined>;
   /** Extra MCP tools for people's connections in this deployment (for example Microsoft Teams inclusions). */
-  workspaceTools(env: Env): readonly EditionMcpTool[];
-  /** Handles a tool from workspaceTools; undefined for any other tool. */
-  callWorkspaceTool(input: { env: Env; request: Request; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined>;
+  workspaceTools(env: Env, caller?: "agent" | "person"): readonly EditionMcpTool[];
+  /** Handles a tool from workspaceTools; undefined for any other tool. `userId` is the person behind the connection (OAuth or API key), absent for an Agent key. */
+  callWorkspaceTool(input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined>;
+  /** MCP Apps UI resources that the edition's tools render in (for example a runbook run checklist). Core default: none. */
+  uiResources(env: Env): readonly EditionUiResource[];
   /** Wraps the router for one request: may refuse it before `serve` runs, and meters it after. Core serves it unchanged. */
   meterRequest(request: Request, env: Env, ctx: ExecutionContext, serve: () => Promise<Response>): Promise<Response>;
   /** Counts bytes that arrived in a request that did not declare its size, once the handler knows how many it stored. */
@@ -342,10 +346,8 @@ const PIDGIN_CORE_DEFAULTS: EditionHooks = {
     places: ["workspace", "inbox", "library"],
     menu: [
       { key: "audio", label: "Audio", href: appPath(input.base, "/audio") },
-      { key: "instances", label: "Instances", href: appPath(input.base, "/registry") },
-      { key: "stats", label: "Stats", href: appPath(input.base, "/stats") },
       { key: "profile", label: "Profile", href: appPath(input.base, "/profile") },
-      { key: "setup", label: "Setup", href: appPath(input.base, "/setup") },
+      { key: "settings", label: "Settings", href: appPath(input.base, "/setup") },
     ],
   }),
   appleApps: () => ({ clientBundles: { ios: [], macos: [] }, signInAudiences: [] }),
@@ -382,6 +384,7 @@ const PIDGIN_CORE_DEFAULTS: EditionHooks = {
   callAgentBoardTool: async () => undefined,
   workspaceTools: () => [],
   callWorkspaceTool: async () => undefined,
+  uiResources: () => [],
   meterRequest: (_request, _env, _ctx, serve) => serve(),
   recordBytesUp: async () => {},
   aiBudgetLeft: async () => Infinity,
@@ -475,7 +478,7 @@ export const editionResolveMentions = (env: Env, teamId: string, authorId: strin
   hooks.resolveMentions(env, teamId, authorId, text);
 export const editionRecordMentions = (env: Env, input: MentionRecord): Promise<void> => hooks.recordMentions(env, input);
 export const editionBlocksRequest = (env: Env, method: string, path: string): boolean => hooks.blocksRequest(env, method, path);
-export const editionAccountSections = (env: Env, userId: string | null): Promise<string[]> => hooks.accountSections(env, userId);
+export const editionAccountSections = (env: Env, userId: string | null, nonce: string): Promise<string[]> => hooks.accountSections(env, userId, nonce);
 export const editionReaderLabels = (): ReaderLabels | undefined => hooks.readerLabels;
 export const editionErrorResponse = (error: unknown): Response | null => hooks.errorResponse(error);
 export const editionDocumentAudienceEnabled = (env: Env): boolean => hooks.documentAudienceEnabled(env);
@@ -484,9 +487,11 @@ export const editionLoginPage = (env: Env, error?: string, next?: string): Promi
 export const editionAgentBoardTools = (): readonly EditionMcpTool[] => hooks.agentBoardTools;
 export const editionCallAgentBoardTool = (input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionBoardToolOutcome | undefined> =>
   hooks.callAgentBoardTool(input);
-export const editionWorkspaceTools = (env: Env): readonly EditionMcpTool[] => hooks.workspaceTools(env);
-export const editionCallWorkspaceTool = (input: { env: Env; request: Request; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined> =>
+/** `caller` is "agent" for an Agent key, which has no person behind it; "person" otherwise. */
+export const editionWorkspaceTools = (env: Env, caller: "agent" | "person" = "person"): readonly EditionMcpTool[] => hooks.workspaceTools(env, caller);
+export const editionCallWorkspaceTool = (input: { env: Env; request: Request; userId?: string; name: string; args: Record<string, unknown> }): Promise<EditionToolResult | undefined> =>
   hooks.callWorkspaceTool(input);
+export const editionUiResources = (env: Env): readonly EditionUiResource[] => hooks.uiResources(env);
 export const editionMeterRequest = (request: Request, env: Env, ctx: ExecutionContext, serve: () => Promise<Response>): Promise<Response> =>
   hooks.meterRequest(request, env, ctx, serve);
 export const editionAiBudgetLeft = (env: Env): Promise<number> => hooks.aiBudgetLeft(env);

@@ -1,4 +1,4 @@
-import { editionBrand, editionPublicSite } from "../edition-hooks";
+import { editionPublicSite, editionShell } from "../edition-hooks";
 import { Env } from "../types";
 import { json } from "../utils";
 import { verifySession, unauthorized } from "../middleware";
@@ -9,11 +9,9 @@ import type {
   CommuteConfig,
   Microsoft365Config,
 } from "../destinations/types";
-import { setupPage } from "../web/index";
+import { deliveryPage } from "../web/index";
 import { basePath } from "../base-path";
 
-// The page brand comes from the edition (for example tenant palettes); core passes it through.
-type BrandOf<P extends (...args: never[]) => unknown> = NonNullable<{ [K in keyof Parameters<P>]: Parameters<P>[K] extends { brand?: infer B } ? B : never }[number]>;
 
 interface BasePayload {
   type: "microsoft365" | "commute";
@@ -379,11 +377,11 @@ export async function handleSetupForm(
     const flash = payload.type === "microsoft365" ? "microsoft365" : "commute";
     return new Response(null, {
       status: 303,
-      headers: { Location: `/setup?saved=${flash}` },
+      headers: { Location: `/setup/delivery?saved=${flash}` },
     });
   } catch (err) {
     const status = await getSetupStatus(env);
     const message = err instanceof Error ? err.message : "setup error";
-    return setupPage(status, { brand: editionBrand(env) as BrandOf<typeof setupPage>, error: message, base: basePath(env) });
+    return deliveryPage(status, { error: message, base: basePath(env), shell: editionShell(env, { base: basePath(env) }) });
   }
 }

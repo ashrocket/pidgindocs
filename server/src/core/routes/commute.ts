@@ -16,7 +16,8 @@ import type { Env } from "../types";
 import { json } from "../utils";
 import { latestCommutePage } from "../web/index";
 import { linkSegment } from "../short-links";
-import { editionLoginPage } from "../edition-hooks";
+import { editionLoginPage, editionShell } from "../edition-hooks";
+import { withAppShell } from "../web/app-shell";
 import { withNavShell } from "../web/nav-shell";
 import { theme } from "../web/theme";
 import { basePath } from "../base-path";
@@ -143,8 +144,10 @@ export async function handleOpenLatestCommute(
     });
   }
 
+  const base = basePath(env), shell = editionShell(env, { base });
+  const page = async (response: Response) => withNavShell(await withAppShell(response, shell, { base, activeMenu: "audio" }), { accent: shell.brand?.palette?.primary ?? theme.primary, userId, base });
   if (!briefing) {
-    return withNavShell(latestCommutePage(null, undefined, basePath(env)), { accent: theme.primary, userId, base: basePath(env) });
+    return page(latestCommutePage(null, undefined, basePath(env)));
   }
 
   let transcript: string | undefined;
@@ -154,5 +157,5 @@ export async function handleOpenLatestCommute(
   }
 
   const sourceSegment = await linkSegment(env, { kind: "document", id: briefing.source_message_id }, false);
-  return withNavShell(latestCommutePage(briefing, transcript, basePath(env), sourceSegment), { accent: theme.primary, userId, base: basePath(env) });
+  return page(latestCommutePage(briefing, transcript, basePath(env), sourceSegment));
 }

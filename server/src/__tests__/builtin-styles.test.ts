@@ -153,7 +153,7 @@ describe("typesetDocument with styled stack", () => {
   });
 
   it("settings page renders the visual style gallery", async () => {
-    const { setupPage } = await import("../core/web/index");
+    const { deliveryPage } = await import("../core/web/index");
     const status = {
       ready: true,
       currentStep: "done",
@@ -164,7 +164,7 @@ describe("typesetDocument with styled stack", () => {
       matrix: { configured: false },
       push: { apns_configured: true, device_count: 1 },
     } as never;
-    const html = await setupPage(status).text();
+    const html = await deliveryPage(status).text();
     expect(html).toContain("Explore document styles");
     for (const def of BUILTIN_DESIGN_SYSTEMS) {
       expect(html).toContain(`>${def.name}</code>`);

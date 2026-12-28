@@ -8,6 +8,10 @@ The project [MIT license](LICENSE) covers the original PidginDocs source and the
 - `server/fonts/Inter-Bold.woff` and `Inter-SemiBold.woff` retain the SIL Open Font License 1.1 and copyright in [OFL.txt](server/fonts/OFL.txt).
 - The PidginCore copies of the same fonts, `server/src/core/preview/fonts/Inter-Bold.woff` and `Inter-SemiBold.woff`, retain the same license in [OFL.txt](server/src/core/preview/fonts/OFL.txt).
 
+## Browser extension
+
+The built extension in `clients/browser` contains `@mozilla/readability` 0.6.0 (Apache-2.0), `turndown` 7.2.5 (MIT) and `turndown-plugin-gfm` 1.0.2 (MIT). The build copies each license into `vendor/` beside the script it covers.
+
 ## Runtime npm packages
 
 | Package | Locked version | License |

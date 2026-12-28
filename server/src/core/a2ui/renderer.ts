@@ -1,7 +1,7 @@
 // Draws stored A2UI v1.0 surfaces (see protocol.ts) with first-party controls.
 // Agent text only ever reaches the page through textContent and plain
 // attributes; nothing the agent sends is parsed as HTML or run as script.
-import { theme } from "../web/theme";
+import { themeVars as theme } from "../web/theme";
 import { contentAttribute } from "../wire-names";
 
 /** Interface copy the page supplies in its own language. `closed`: the question already has a reply. */
@@ -17,6 +17,12 @@ export interface A2uiLabels {
   readMore: string;
   showLess: string;
   close: string;
+  /** Step card labels. step is a template with {{value0}}: the step number. */
+  step: string;
+  allSteps: string;
+  oneStep: string;
+  next: string;
+  done: string;
 }
 
 export interface A2uiSurfaceView {
@@ -59,7 +65,7 @@ export const A2UI_CSS = `
 .a2ui-block{background:${theme.paper};border:1px solid ${theme.line};border-radius:14px;padding:18px;font-size:15px;line-height:1.55;color:${theme.ink}}
 .a2ui-col,.a2ui-row,.a2ui-list{display:flex;gap:12px;min-width:0}.a2ui-col,.a2ui-list{flex-direction:column}.a2ui-row{flex-direction:row;flex-wrap:wrap}.a2ui-list.horizontal{flex-direction:row;overflow-x:auto}
 .a2ui-card{border:1px solid ${theme.borderLight};border-radius:12px;padding:16px;background:${theme.surface}}
-.a2ui-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.a2ui-text.caption{color:${theme.muted};font-size:13px}.a2ui-heading{margin:0;font-family:Georgia,serif;line-height:1.25}
+.a2ui-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.a2ui-text.caption{color:${theme.muted};font-size:13px}.a2ui-heading{margin:0;line-height:1.25}
 .a2ui-text code{background:rgba(24,60,60,.08);padding:1px 5px;border-radius:4px}
 .a2ui-divider{border:0;border-top:1px solid ${theme.line};margin:4px 0;width:100%}.a2ui-divider.vertical{border-top:0;border-left:1px solid ${theme.line};width:auto;align-self:stretch;margin:0 4px}
 .a2ui-field{display:flex;flex-direction:column;gap:6px;min-width:0}.a2ui-field>label,.a2ui-choices legend{font-size:14px;font-weight:650}
@@ -71,11 +77,16 @@ export const A2UI_CSS = `
 .a2ui-button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:10px 16px;border:1px solid ${theme.line};border-radius:8px;background:${theme.paper};color:${theme.primary};font:inherit;font-weight:650;cursor:pointer;align-self:flex-start}
 .a2ui-button.primary{background:${theme.primary};border-color:${theme.primary};color:#fff}.a2ui-button.borderless{border-color:transparent;background:transparent;padding-left:4px;padding-right:4px;text-decoration:underline;text-underline-offset:3px}
 .a2ui-button:disabled{opacity:.55;cursor:not-allowed}.a2ui-button.chosen{opacity:1;box-shadow:0 0 0 2px ${theme.primary}}.a2ui-button.chosen::before{content:"\\2713"}.a2ui-button .a2ui-text{white-space:normal}
+.a2ui-block [hidden]{display:none!important}
 .a2ui-block :focus-visible{outline:3px solid ${theme.focus};outline-offset:2px}
 .a2ui-card.closable{position:relative;padding-right:52px}.a2ui-close{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;border-radius:8px;background:transparent;color:${theme.muted};font-size:22px;line-height:1;cursor:pointer}.a2ui-close:hover{background:${theme.sand}}.a2ui-close:disabled{opacity:.4;cursor:not-allowed}
 .a2ui-text.clamped{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}.a2ui-more{border:0;background:transparent;padding:6px 0;min-height:32px;color:${theme.primary};font:inherit;font-size:14px;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .a2ui-check.detailed{align-items:flex-start;padding:10px 0}.a2ui-check.detailed input{margin-top:3px}.a2ui-option-body{display:flex;flex-direction:column;gap:2px}.a2ui-option-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.a2ui-option-description{color:${theme.muted};font-size:14px}
 .a2ui-badge{font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;background:${theme.sand};color:${theme.primary}}
+.a2ui-steps{display:flex;flex-direction:column;gap:12px}.a2ui-step-dots{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
+.a2ui-step-dot{width:40px;height:40px;border-radius:50%;border:0;background:${theme.sand};color:${theme.muted};font:inherit;font-weight:650;cursor:pointer}.a2ui-step-dot.current{background:${theme.primary};color:#fff}
+.a2ui-step-title{font-size:19px}.a2ui-step-text{color:${theme.muted}}.a2ui-step-list{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px}.a2ui-step-list .a2ui-step-title{font-size:16px}
+.a2ui-step-actions .a2ui-button{flex:1 1 0;justify-content:center;border-radius:999px}
 .a2ui-status{margin:14px 0 0;font-size:14px;color:${theme.muted}}.a2ui-status.error{color:${theme.error}}
 `;
 
@@ -103,7 +114,7 @@ function Surface(section,spec,labels){
   this.section=section;this.labels=labels;this.surfaceId=spec.surfaceId;
   this.components={};this.data={};this.sendDataModel=false;this.updaters=[];this.inputs=[];
   this.messageId=section.dataset.a2uiMessage||'';this.contentAttr=section.dataset.contentAttribute||'';
-  this.closed=!this.messageId||spec.answered;
+  this.closed=!this.messageId||spec.answered;this.chosenId=spec.chosen||null;
   for(var i=0;i<spec.messages.length;i++)this.apply(spec.messages[i]);
   if(isObj(spec.dataModel))this.data=spec.dataModel;
 }
@@ -194,13 +205,59 @@ Surface.prototype.drawColumn=function(c,s,d){return this.layout('a2ui-col',c,s,d
 Surface.prototype.drawRow=function(c,s,d){return this.layout('a2ui-row',c,s,d);};
 Surface.prototype.drawList=function(c,s,d){return this.layout('a2ui-list'+(c.direction==='horizontal'?' horizontal':''),c,s,d);};
 Surface.prototype.drawCard=function(c,s,d){
-  var self=this,el=document.createElement('div'),action=ext(c).close_action;el.className='a2ui-card';el.appendChild(this.render(c.child,s,d));
+  var self=this,el=document.createElement('div'),action=ext(c).close_action;el.className='a2ui-card';
+  // steps extension: the step card replaces the child, which stays the fallback for other renderers.
+  el.appendChild(Array.isArray(ext(c).steps)?this.steps(c,s):this.render(c.child,s,d));
   if(isObj(action)){
     // close_action extension: a close button that sends its event, like a Button's action.
     var x=document.createElement('button');x.type='button';x.className='a2ui-close';x.textContent='\u00d7';x.setAttribute('aria-label',this.labels.close);x.setAttribute('data-a2ui-component',c.id);
     el.classList.add('closable');el.appendChild(x);this.updaters.push(function(){x.disabled=self.closed||self.busy;});
     x.addEventListener('click',function(){if(action.event)self.send(c,action.event,s,x,true);else self.open(action,s);});
   }
+  return el;
+};
+// A step card: numbered steps along the top, one step shown at a time, "View all steps" and "Next".
+// Moving between steps stays in the page; only the last step's Done (done_action) reaches the agent.
+Surface.prototype.steps=function(c,scope){
+  var self=this,list=ext(c).steps,done=ext(c).done_action,current=0,all=false;
+  var el=document.createElement('div');el.className='a2ui-steps';
+  var dots=document.createElement('ol');dots.className='a2ui-step-dots';
+  var body=document.createElement('div');body.className='a2ui-step-body';body.setAttribute('aria-live','polite');
+  var bar=document.createElement('div');bar.className='a2ui-row a2ui-step-actions';
+  var toggle=document.createElement('button');toggle.type='button';toggle.className='a2ui-button';
+  var next=document.createElement('button');next.type='button';next.className='a2ui-button primary';
+  bar.appendChild(toggle);bar.appendChild(next);
+  function stepText(step){
+    var wrap=document.createDocumentFragment(),h=document.createElement('h3');h.className='a2ui-heading a2ui-step-title';self.inline(h,String(step.title));wrap.appendChild(h);
+    if(step.description){var p=document.createElement('p');p.className='a2ui-text a2ui-step-text';self.inline(p,String(step.description));wrap.appendChild(p);}
+    return wrap;
+  }
+  function draw(){
+    dots.replaceChildren();
+    list.forEach(function(step,i){
+      var li=document.createElement('li'),b=document.createElement('button');b.type='button';b.className='a2ui-step-dot'+(i===current&&!all?' current':'');
+      b.textContent=String(i+1);b.setAttribute('aria-label',String(self.labels.step||'').replace('{{value0}}',String(i+1))+': '+step.title);
+      if(i===current&&!all)b.setAttribute('aria-current','step');
+      b.addEventListener('click',function(){current=i;all=false;draw();});li.appendChild(b);dots.appendChild(li);
+    });
+    body.replaceChildren();
+    if(all){var ol=document.createElement('ol');ol.className='a2ui-step-list';list.forEach(function(step){var li=document.createElement('li');li.appendChild(stepText(step));ol.appendChild(li);});body.appendChild(ol);}
+    else body.appendChild(stepText(list[current]));
+    toggle.textContent=all?self.labels.oneStep:self.labels.allSteps;toggle.setAttribute('aria-expanded',String(all));
+    var last=current===list.length-1;
+    next.hidden=all||(last&&!isObj(done));next.textContent=last?self.labels.done:self.labels.next;
+    if(last)next.setAttribute('data-a2ui-component',c.id);else next.removeAttribute('data-a2ui-component');
+    next.disabled=last&&(self.closed||self.busy);
+  }
+  toggle.addEventListener('click',function(){all=!all;draw();});
+  next.addEventListener('click',function(){
+    if(current<list.length-1){current++;draw();next.focus();return;}
+    if(done.event)self.send(c,done.event,scope,next,true);else self.open(done,scope);
+  });
+  el.appendChild(dots);el.appendChild(body);el.appendChild(bar);draw();
+  // On reload of a finished card, open the last step so its Done shows as the one pressed.
+  if(this.chosenId===c.id){current=list.length-1;draw();}
+  this.updaters.push(function(){var last=current===list.length-1;next.disabled=last&&(self.closed||self.busy);});
   return el;
 };
 Surface.prototype.drawDivider=function(c){var el=document.createElement('hr');el.className='a2ui-divider'+(c.axis==='vertical'?' vertical':'');return el;};
