@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev --config wrangler.toml",
     "dev:legacy": "wrangler dev --config wrangler.legacy.toml",
+    "build:rust": "rust/build.sh",
     "deploy": "npm run db:migrate:self-host && wrangler deploy --config wrangler.toml",
     "test": "npm run test:legacy && npm run test:conformance",
     "test:watch": "vitest",
@@ -50,7 +51,6 @@
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",
     "@resvg/resvg-wasm": "^2.6.2",
-    "entities": "8.1.0",
     "jose": "^6.3.0",
     "marked": "^18.4.0",
     "satori": "^0.63.2"

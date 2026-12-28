@@ -8,12 +8,11 @@
 //   so one check takes at most about 65 seconds (40 s of loads and a 25 s judge, when the loads
 //   used all their budget the judge gets 20 s, so 60 s in total).
 // - CSS: at most 3,000,000 characters reach the parser per design system and per subject.
-import { decodeHTML } from "entities";
 import { getDesignSystem, isValidDesignSystemName } from "../design-systems";
 import { checkRateLimit } from "../ratelimit";
 import type { Env } from "../types";
-import { mergeUses, usesFromCss, usesFromSourceLines } from "./census-static";
-import { attributes, customProperties, htmlTags, parseCss, stylesFromHtml } from "./css-parse";
+import { mergeUses, usesFromFiles, usesFromSourceLines } from "./census-static";
+import { linksInHtml, stylesFromHtml } from "./css-parse";
 import { profileFromCss, profileFromJson } from "./design-system";
 import { checkPublicUrl, fetchText, parseHostList, type GuardOptions } from "./fetch-guard";
 import { enforce } from "./enforce";
@@ -73,9 +72,6 @@ const RUN_BUDGET_MS = 40_000;
 const FETCH_TIMEOUT_MS = 15_000;
 const LINKED_PAGE_LIMIT = 2;
 const LINKED_PAGE_BYTES = 300_000;
-const LINK_SCAN_CHARS = 300_000;
-const LINK_LIMIT = 2_000;
-const LINK_TEXT_CHARS = 80;
 const CSS_CHARS_LIMIT = 3_000_000;
 const CHECK_SPAN_MS = 60_000;
 const JUDGE_MIN_MS = 8_000;
@@ -493,7 +489,7 @@ async function loadLinkedPages(
 /** Same-host https links to other paths that name the design system's rules, in page order. */
 function linkedUrls(html: string, base: URL): string[] {
   const urls = new Set<string>();
-  for (const anchor of anchorsIn(html)) {
+  for (const anchor of linksInHtml(html)) {
     let target: URL;
     try {
       target = new URL(anchor.href, base);
@@ -506,27 +502,6 @@ function linkedUrls(html: string, base: URL): string[] {
     urls.add(target.toString());
   }
   return [...urls];
-}
-
-/** Anchor hrefs and their link text, from the first 300,000 characters and at most 2,000 anchors. */
-function anchorsIn(html: string): { href: string; text: string }[] {
-  const head = html.slice(0, LINK_SCAN_CHARS);
-  const out: { href: string; text: string }[] = [];
-  for (const tag of htmlTags(head)) {
-    if (tag.closing || tag.name !== "a") continue;
-    const href = attributes(tag.attrs).get("href");
-    if (href === undefined) continue;
-    out.push({ href: decodeHTML(href), text: linkText(head, tag.end) });
-    if (out.length >= LINK_LIMIT) break;
-  }
-  return out;
-}
-
-/** The text after a tag, up to the next "<" and at most 80 characters. */
-function linkText(html: string, from: number): string {
-  const next = html.indexOf("<", from);
-  const end = Math.min(next === -1 ? html.length : next, from + LINK_TEXT_CHARS);
-  return decodeHTML(html.slice(from, end)).replace(/\s+/g, " ").trim();
 }
 
 async function subjectFromPull(
@@ -542,10 +517,8 @@ async function subjectFromPull(
     if (!STYLE_FILE.test(file.path.toLowerCase())) return [usesFromSourceLines(file.path, file.addedLines ?? [])];
     const kept = cappedByPath.get(file.path);
     if (!kept) return [];
-    const decls = parseCss(kept.text);
-    // A declaration's line is in the joined added lines; map it back to the line in the file.
-    const lineOf = (line: number) => file.addedLines?.[line - 1]?.line ?? line;
-    return [usesFromCss(decls, customProperties(decls), (d) => `${file.path}:${lineOf(d.line)}`)];
+    // The text is the joined added lines; "lines" maps them back to the lines in the file.
+    return [usesFromFiles([{ ...kept, lines: file.addedLines?.map((added) => added.line) }])];
   });
   return {
     kind: "github-pr",
@@ -564,14 +537,11 @@ async function subjectFromRepo(run: Run, source: string, ref: Extract<GithubRef,
   const files = await fetchRepoFiles(ref, run.github, "subject");
   checkTime(run);
   const capped = capFiles(files.files);
-  const parsed = capped.files.map((file) => ({ path: file.path, decls: parseCss(file.text) }));
-  const vars = customProperties(parsed.flatMap((p) => p.decls));
-  const lists = parsed.map((p) => usesFromCss(p.decls, vars, (d) => `${p.path}:${d.line}`));
   return {
     kind: "github-repo",
     url: source,
     title: files.title,
-    uses: mergeUses(lists),
+    uses: usesFromFiles(capped.files),
     notes: [
       ...files.notes,
       ...(capped.cut ? [CSS_CUT_NOTE] : []),
@@ -618,12 +588,11 @@ async function staticSubject(run: Run, source: string): Promise<SubjectEvidence>
     throw new DesignCheckError("The subject address is not a web page or a stylesheet.", 422, "no_styles");
   }
   const capped = capCss(page.cssTexts);
-  const decls = capped.texts.flatMap((text) => parseCss(text));
   return {
     kind: "page-static",
     url: source,
     title: page.title || undefined,
-    uses: usesFromCss(decls, customProperties(decls)),
+    uses: usesFromFiles(capped.texts.map((text) => ({ text }))),
     notes: [
       ...page.notes,
       ...(capped.cut ? [CSS_CUT_NOTE] : []),

@@ -12,6 +12,8 @@ The core lives in `server/src/core/`. The hosted editions import it at a pinned 
 
 The core is the default Worker entry: `server/wrangler.toml` runs `server/src/core/worker.ts` and applies `server/src/core/migrations`. `server/legacy/` stays for now with its own config, `server/wrangler.legacy.toml` (`npm run dev:legacy`, `npm run test:legacy`), which applies `server/migrations`. The two schemas differ, so a database built from the legacy migrations is not a core database. Check a running core with `server/scripts/smoke-core.sh`.
 
+The core is moving to Rust one part at a time. The Rust source is in `server/rust/`; see [rust.md](rust.md).
+
 ## One deployment, one owner
 
 One deployment serves one owner. This is true by design:
