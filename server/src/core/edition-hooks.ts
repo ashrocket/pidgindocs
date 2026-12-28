@@ -118,6 +118,8 @@ export interface ProductIdentity {
   houseColors: string;
   /** The default email From header, used only when neither RESEND_FROM nor MAIL_FROM is set. */
   mailFrom: string;
+  /** The deployment path of the product's square icon, such as `/assets/app-icon.jpg`. MCP clients get it as `serverInfo.icons`. Leave it out when the deployment serves no icon. */
+  iconPath?: string;
 }
 
 /**
