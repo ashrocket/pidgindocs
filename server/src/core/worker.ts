@@ -8,3 +8,5 @@ export default selfHostEntry(app);
 export { json, corsHeaders } from "./utils";
 export { TeamEventsDO } from "./events/live-events-do";
 export { MatrixSyncDO } from "./chat/matrix-sync-do";
+
+export { AgentChatRoom } from "./live-chat/room";

@@ -577,7 +577,29 @@ export async function resolveAgentBoardPrincipal(
     : `SELECT agent_id, user_id, '' AS key_hash FROM ${tables.oauthConnections}
        WHERE id = ? AND user_id = ? AND client_id = ? AND agent_id = ? AND team_id = ? AND revoked_at IS NULL`;
   const proofBinds = token ? [keyHash] : [oauth!.connection_id ?? null, oauth!.user_id ?? null,
-    oauth!.client_id, oauth!.agent_id, oauth!.team_id ?? null];
+    oauth!.client_id ?? null, oauth!.agent_id ?? null, oauth!.team_id ?? null];
+  const principal = await lookupBoardPrincipal(env, projectId, proof, proofBinds);
+  if (!principal) return null;
+  // Await usage writes: a Worker may discard detached request promises.
+  await Promise.all([
+    ...(token ? [env.DB.prepare("UPDATE agent_keys SET last_used_at = datetime('now') WHERE key_hash = ?").bind(keyHash).run()] : []),
+    env.DB.prepare("UPDATE agent_identities SET updated_at = datetime('now') WHERE id = ?").bind(principal.agentId).run(),
+  ]);
+  return principal;
+}
+
+/** Reauthorize an already-proven agent socket without retaining its bearer token. */
+export function liveChatBoardPrincipal(env: Env, projectId: string, keyHash: string): Promise<AgentBoardPrincipal | null> {
+  // Closed projects and opted-in governed workspaces cannot open streaming
+  // before the stream implements their archival and evidence policies.
+  const proof = `SELECT agent_id, created_by_user_id AS user_id, key_hash FROM agent_keys
+    WHERE key_hash = ? AND revoked_at IS NULL`;
+  return lookupBoardPrincipal(env, projectId, proof, [keyHash], true);
+}
+
+async function lookupBoardPrincipal(
+  env: Env, projectId: string, proof: string, proofBinds: (string | null)[], liveChat = false,
+): Promise<AgentBoardPrincipal | null> {
   const principal = await env.DB.prepare(
     `WITH credential AS (${proof})
      SELECT a.id AS agent_id, a.team_id, a.slug, a.name, g.project_id,
@@ -593,17 +615,13 @@ export async function resolveAgentBoardPrincipal(
      JOIN users owner ON owner.id = k.user_id AND owner.status = 'active'
      WHERE a.status = 'active' AND g.project_id = ?
        AND (p.board_kind IS NOT 'work' OR pg.agent_id IS NOT NULL)
-       AND a.kind = 'agent' AND ${agentSponsorAccessSql(env)}`
+       AND a.kind = 'agent' AND ${agentSponsorAccessSql(env)}
+       ${liveChat ? "AND p.board_kind = 'project' AND p.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM team_governance tg WHERE tg.team_id = p.team_id)" : ""}`
   ).bind(...proofBinds, projectId).first<{
     agent_id: string; team_id: string; slug: string; name: string;
     project_id: string; permission: AgentProjectPermission; key_hash: string; user_id: string;
   }>();
   if (!principal) return null;
-  // Await usage writes: a Worker may discard detached request promises.
-  await Promise.all([
-    ...(token ? [env.DB.prepare("UPDATE agent_keys SET last_used_at = datetime('now') WHERE key_hash = ?").bind(keyHash).run()] : []),
-    env.DB.prepare("UPDATE agent_identities SET updated_at = datetime('now') WHERE id = ?").bind(principal.agent_id).run(),
-  ]);
   return {
     agentId: principal.agent_id, teamId: principal.team_id, slug: principal.slug,
     name: principal.name, projectId: principal.project_id, permission: principal.permission,
