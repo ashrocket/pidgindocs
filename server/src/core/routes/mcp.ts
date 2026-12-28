@@ -8,7 +8,7 @@ import { schemaErrors, withoutNulls } from "../mcp-input";
 import { negotiateLegacyVersion, originRefusal, readMcpRequest, RpcCode, rpcError, rpcResult, serverInfo, SUPPORTED_PROTOCOL_VERSIONS, type McpRequest } from "../mcp-protocol";
 import { toolCallWait } from "../mcp-rate-limit";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
-import { editionMcpWriteRefusal, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
+import { editionMcpWriteRefusal, editionProductIdentity, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
 import { clientToolName, clientToolSchema, clientToolText, sourceToolName } from "../wire-names";
 import { chatOpenedText, describedSchema, mcpInstructions } from "../mcp-text";
 import { setResourceSharing } from "../workspace";
@@ -2534,6 +2534,16 @@ function toolListing(tool: McpTool): Record<string, unknown> {
   };
 }
 
+/** The MCP `serverInfo`: the wire name, the product name to display, and the product icon when the edition has one. */
+export function mcpServerInfo(env: Pick<Env, "BASE_PATH" | "WORKER_URL">): Record<string, unknown> {
+  const identity = editionProductIdentity();
+  return {
+    ...serverInfo(),
+    title: identity.name,
+    ...(identity.iconPath && env.WORKER_URL ? { icons: [{ src: appHref(env, identity.iconPath) }] } : {}),
+  };
+}
+
 export async function handleMcp(
   request: Request,
   env: Env,
@@ -2569,7 +2579,7 @@ export async function handleMcp(
     case "initialize":
       if (rpc.modern) break;
       return rpcResult(rpc, {
-        protocolVersion: negotiateLegacyVersion(rpc.params.protocolVersion), serverInfo: serverInfo(), ...serverDescription(caller),
+        protocolVersion: negotiateLegacyVersion(rpc.params.protocolVersion), serverInfo: mcpServerInfo(env), ...serverDescription(caller),
       });
 
     case "ping":
