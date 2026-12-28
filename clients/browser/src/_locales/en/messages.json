@@ -1,0 +1,107 @@
+{
+  "workspaceLabel": {
+    "message": "Workspace address"
+  },
+  "example": {
+    "message": "For example:"
+  },
+  "connect": {
+    "message": "Connect"
+  },
+  "badAddress": {
+    "message": "Enter the address of your workspace."
+  },
+  "needsPermission": {
+    "message": "Allow access to this address to connect."
+  },
+  "cannotReach": {
+    "message": "No workspace answered at this address. Check it and try again."
+  },
+  "connected": {
+    "message": "Connected. You can close this tab and use the extension from the toolbar."
+  },
+  "signInDenied": {
+    "message": "You did not allow the connection."
+  },
+  "signInFailed": {
+    "message": "Sign-in did not finish. Try again."
+  },
+  "signedOut": {
+    "message": "Your connection ended. Connect again."
+  },
+  "disconnect": {
+    "message": "Disconnect"
+  },
+  "tabSave": {
+    "message": "Save"
+  },
+  "tabInbox": {
+    "message": "Inbox"
+  },
+  "tabSearch": {
+    "message": "Search"
+  },
+  "titleLabel": {
+    "message": "Title"
+  },
+  "whatLabel": {
+    "message": "What to save"
+  },
+  "kindPage": {
+    "message": "Page text"
+  },
+  "kindSelection": {
+    "message": "Selection"
+  },
+  "kindLink": {
+    "message": "Link only"
+  },
+  "noteLabel": {
+    "message": "Note (optional)"
+  },
+  "projectLabel": {
+    "message": "Who can read it"
+  },
+  "onlyMe": {
+    "message": "Only me"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "saved": {
+    "message": "Saved."
+  },
+  "saveFailed": {
+    "message": "Not saved."
+  },
+  "open": {
+    "message": "Open"
+  },
+  "noPage": {
+    "message": "Open a web page to save it."
+  },
+  "asks": {
+    "message": "Waiting for your answer"
+  },
+  "inboxEmpty": {
+    "message": "No messages yet"
+  },
+  "searchLabel": {
+    "message": "Search documents"
+  },
+  "searchButton": {
+    "message": "Search"
+  },
+  "searchEmpty": {
+    "message": "No documents match"
+  },
+  "menu_page": {
+    "message": "Save this page"
+  },
+  "menu_selection": {
+    "message": "Save the selection"
+  },
+  "menu_link": {
+    "message": "Save this link"
+  }
+}
