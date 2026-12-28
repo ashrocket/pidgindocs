@@ -1,7 +1,6 @@
 // The HTML of core's MCP Apps pages (mcp-apps.ts). Each page is one self-contained file: the host blocks
 // every outside address. The script talks to the host with JSON-RPC over postMessage. All data is written
 // with textContent, because items and posts hold text that other people wrote.
-import { appHref } from "./base-path";
 import { translationLanguages } from "./translation-languages";
 import type { Env } from "./types";
 import { clientToolName } from "./wire-names";
@@ -74,7 +73,7 @@ button:disabled { opacity: .6; cursor: default; }
 // moreArguments(data), which returns the arguments that fetch the next rows, or null.
 const HOST_SCRIPT = String.raw`
 const list = document.querySelector("ul"), note = document.querySelector(".note"), more = document.querySelector("#more");
-let host = {}, labels = page.labels.en, locale = "en", toolArguments = {}, nextArguments = null, lastId = 0;
+let host = {}, labels = page.labels.en, locale = "en", toolArguments = {}, nextArguments = null, workspace = {}, lastId = 0;
 
 const waiting = new Map();
 const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -138,12 +137,13 @@ function show(result) {
     say(result.content?.find((block) => block.type === "text")?.text ?? label("failed"));
     return;
   }
+  workspace = result._meta?.page ?? {};
   const count = render(result.structuredContent);
   nextArguments = moreArguments(result.structuredContent);
-  more.hidden = !nextArguments || !host.toolInfo;
+  more.hidden = !nextArguments || !workspace.tool;
   say(count ? "" : label(first ? "empty" : "none"));
 }
-onPress(more, async () => show(await callTool(host.toolInfo.tool.name, nextArguments)));
+onPress(more, async () => show(await callTool(workspace.tool, nextArguments)));
 
 const fromHost = {
   "ui/notifications/tool-input": (params) => { toolArguments = params.arguments ?? {}; },
@@ -188,9 +188,10 @@ function itemsOf(data) {
 // Only addresses of this workspace, so an item cannot send the reader anywhere else. Feed items carry a
 // path, artifacts a full address, and documents and messages only their ID.
 function linkOf(item) {
+  if (!workspace.base) return null;
   const path = item.url ?? (item.doc_version ? (item.interactive ? "/idoc/" : "/docs/") : "/messages/") + item.id;
-  const link = path.startsWith("/") ? page.base + path.slice(1) : path;
-  return link.startsWith(page.base) ? link : null;
+  const link = path.startsWith("/") ? workspace.base + path.slice(1) : path;
+  return link.startsWith(workspace.base) ? link : null;
 }
 
 function render(data) {
@@ -248,7 +249,7 @@ const moreArguments = ({ data }) => ({ ...toolArguments, after: data[1] });`;
 
 function pageHtml(env: Env, page: { name: string; more: keyof typeof LABELS.en; script: string }): string {
   const settings = {
-    name: page.name, more: page.more, base: appHref(env, "/"), markRead: clientToolName("pidgin_mark_read"),
+    name: page.name, more: page.more, markRead: clientToolName("pidgin_mark_read"),
     labels: Object.fromEntries(translationLanguages(env).map((language) => [language, LABELS[language]])),
   };
   // A "<" inside the JSON would let text end the script element.
