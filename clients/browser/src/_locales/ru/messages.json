@@ -1,0 +1,107 @@
+{
+  "workspaceLabel": {
+    "message": "Адрес рабочего пространства"
+  },
+  "example": {
+    "message": "Например:"
+  },
+  "connect": {
+    "message": "Подключить"
+  },
+  "badAddress": {
+    "message": "Введите адрес своего рабочего пространства."
+  },
+  "needsPermission": {
+    "message": "Чтобы подключиться, разрешите доступ к этому адресу."
+  },
+  "cannotReach": {
+    "message": "По этому адресу рабочее пространство не ответило. Проверьте адрес и повторите попытку."
+  },
+  "connected": {
+    "message": "Подключено. Закройте эту вкладку и открывайте расширение на панели инструментов."
+  },
+  "signInDenied": {
+    "message": "Вы не разрешили подключение."
+  },
+  "signInFailed": {
+    "message": "Вход не завершён. Повторите попытку."
+  },
+  "signedOut": {
+    "message": "Подключение завершено. Подключитесь снова."
+  },
+  "disconnect": {
+    "message": "Отключить"
+  },
+  "tabSave": {
+    "message": "Сохранить"
+  },
+  "tabInbox": {
+    "message": "Входящие"
+  },
+  "tabSearch": {
+    "message": "Поиск"
+  },
+  "titleLabel": {
+    "message": "Название"
+  },
+  "whatLabel": {
+    "message": "Что сохранить"
+  },
+  "kindPage": {
+    "message": "Текст страницы"
+  },
+  "kindSelection": {
+    "message": "Выделенное"
+  },
+  "kindLink": {
+    "message": "Только ссылку"
+  },
+  "noteLabel": {
+    "message": "Заметка (необязательно)"
+  },
+  "projectLabel": {
+    "message": "Кто сможет прочитать"
+  },
+  "onlyMe": {
+    "message": "Только я"
+  },
+  "save": {
+    "message": "Сохранить"
+  },
+  "saved": {
+    "message": "Сохранено."
+  },
+  "saveFailed": {
+    "message": "Не сохранено."
+  },
+  "open": {
+    "message": "Открыть"
+  },
+  "noPage": {
+    "message": "Чтобы сохранить страницу, откройте её в браузере."
+  },
+  "asks": {
+    "message": "Ждёт вашего ответа"
+  },
+  "inboxEmpty": {
+    "message": "Сообщений пока нет"
+  },
+  "searchLabel": {
+    "message": "Поиск по документам"
+  },
+  "searchButton": {
+    "message": "Найти"
+  },
+  "searchEmpty": {
+    "message": "Документы не найдены"
+  },
+  "menu_page": {
+    "message": "Сохранить страницу"
+  },
+  "menu_selection": {
+    "message": "Сохранить выделенное"
+  },
+  "menu_link": {
+    "message": "Сохранить ссылку"
+  }
+}

@@ -49,6 +49,9 @@ export interface Env {
   // https://example.com/alice. Unset or empty means the app lives at the origin root
   // (Teams tenants, self-hosted). See core/base-path.ts.
   BASE_PATH?: string;
+  // Optional OpenAI plugin domain-verification token, served at /.well-known/openai-apps-challenge.
+  // Not a secret: OpenAI reads it publicly. Unset: the path answers 404.
+  OPENAI_APPS_CHALLENGE?: string;
   // Separate browser origin used for scripted artifact iframes. Production
   // uses a dedicated worker domain.
   ARTIFACT_EMBED_ORIGIN?: string;
@@ -225,6 +228,12 @@ export type MessageBlockInput =
       producer_action?: string;
       summary: string;
       collapsed?: boolean;
+    }
+  | {
+      // A2UI v1.0 messages for one surface (see a2ui/protocol.ts).
+      type: "a2ui";
+      messages: unknown[];
+      summary: string;
     };
 
 export interface InstanceIdentity {
@@ -236,7 +245,11 @@ export interface InstanceIdentity {
 
 export interface ReplyPayload {
   message_id: string;
-  reply: string;
+  // Optional when a2ui_action is given: the reply text is made from the action.
+  reply?: string;
+  // An A2UI action from a surface in the question (see a2ui/protocol.ts).
+  a2ui_action?: unknown;
+  a2ui_data_model?: unknown;
 }
 
 export type ApiResponse<T = unknown> =

@@ -1,10 +1,16 @@
 import { updateMessagePriority } from "../messages/priority";
+import { loadA2uiResponse } from "../a2ui/store";
 import { ASSIGNMENT_TOOLS, callAssignmentTool } from "../assignments/mcp";
 import { LIBRARY_TOOLS, callLibraryTool } from "../library";
+import { listedAnnotations, toolTitle } from "../mcp-annotations";
+import { MCP_APP_MIME_TYPE, MCP_UI_EXTENSION, mcpAppResources, resultAppMeta, toolAppMeta } from "../mcp-apps";
+import { schemaErrors, withoutNulls } from "../mcp-input";
+import { negotiateLegacyVersion, originRefusal, readMcpRequest, RpcCode, rpcError, rpcResult, serverInfo, SUPPORTED_PROTOCOL_VERSIONS, type McpRequest } from "../mcp-protocol";
+import { toolCallWait } from "../mcp-rate-limit";
 import { editionCallWorkspaceTool, editionLibraryEnabled, editionWorkspaceTools, MentionRejected, ProjectNameRejected, UsageRefused, editionPublicSite, editionWorkspaceSignInOnly } from "../edition-hooks";
 import { editionMcpWriteRefusal, editionProductIdentity, editionProductName, editionSingleWorkspaceRefusal, editionTeamCreationError, editionWireFormat } from "../edition-hooks";
-import { clientToolName, clientToolText, productSchemaText, sourceToolName } from "../wire-names";
-import { chatOpenedText, mcpInstructions } from "../mcp-text";
+import { clientToolName, clientToolSchema, clientToolText, sourceToolName } from "../wire-names";
+import { chatOpenedText, describedSchema, mcpInstructions } from "../mcp-text";
 import { setResourceSharing } from "../workspace";
 import type { Env, MessageBlockInput } from "../types";
 import { type Sharing, canReadResource, messageReadSql, applyTeamMessageState, loadTeamMessageForState, setTeamMessageState } from "../workspace-access";
@@ -81,37 +87,18 @@ import { fanOutChatMessage } from "../chat/fanout";
 import { createMessage, createOrFoldStatus, MessageBlockInputError, type CreateMessageInput, type CreateMessageResult } from "../messages/store";
 import { deleteMessageForUser } from "./messages";
 import { resolveAgentCredential } from "../agent-board";
-import { AudioInputError, createNarration, parseVoice, storeAudioFromUrl } from "../audio/service";
+import { AudioInputError, storeAudioFromUrl } from "../audio/service";
 import { AudioCursorError, listAudioItems } from "../audio/store";
-import type { DocumentFormat } from "../audio/text";
 import { agentBoardTools, AGENT_ONLY_BOARD_TOOLS, callAgentBoardTool, HELP_TOOL_NAME } from "./mcp-agent-board";
 import { callEventTool, eventToolsFor, isEventTool } from "../events/mcp-tools";
 import { appHref } from "../base-path";
 import { linkSegment, linkSegments, resolveItemArgs, segmentKey } from "../short-links";
-
-type JsonRpcId = string | number | null;
-
-interface JsonRpcRequest {
-  jsonrpc?: string;
-  id?: JsonRpcId;
-  method?: string;
-  params?: Record<string, unknown>;
-}
-
-interface JsonRpcError {
-  code: number;
-  message: string;
-}
 
 interface McpTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
 }
-
-const SERVER_VERSION = "2.0.0";
-
-const SUPPORTED_PROTOCOL_VERSION = "2025-06-18";
 
 const VALID_WORKSPACE_RESOURCE_TYPES = new Set(["message", "artifact", "document", "decision_memo"]);
 
@@ -127,7 +114,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_documents",
     description:
-      "List __PRODUCT__ documents as compact metadata only. Use this for discovery, not full retrieval.",
+      "List __PRODUCT__ documents as compact metadata, newest first. Content is not included.",
     inputSchema: {
       type: "object",
       properties: {
@@ -148,7 +135,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_teams",
     description:
-      "List the teams the authenticated user belongs to. Use this first to discover team IDs for workspace-scoped docs, projects, comments, and memos.",
+      "List the teams the authenticated user belongs to, with the team IDs that other tools take as team_id.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -259,7 +246,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_decision_memos",
     description:
-      "List decision memos for a team, optionally filtered to a project. Use this to browse the written rationale for company decisions.",
+      "List decision memos for a team, optionally filtered to a project. A decision memo records why a decision was made.",
     inputSchema: {
       type: "object",
       properties: {
@@ -297,7 +284,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_workspace_backups",
     description:
-      "List recent workspace backup snapshots. Restricted to owners and admins so they can verify durability.",
+      "List recent workspace backup snapshots. Owners and admins only.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -348,7 +335,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_publish_document",
     description:
-      "Publish a document to __PRODUCT__. Prefer markdown — the server typesets it with a document style (design system), and ```mermaid fences render as diagrams. Pick a style from pidgin_list_design_systems and WRITE THE MARKDOWN IN THAT STYLE'S VOICE. Raw html bypasses typesetting and cannot use design_system/enhance/instructions. To edit a document, publish a new version: pass doc_id (any version's id) and base_version (its doc_version from pidgin_get_document). The new version gets a new id and URL, keeps the document's team, channel, visibility and kind, and becomes the latest; older versions stay readable. Only the author of the latest version or a team owner/admin can publish one; enhance is not available for a new version.",
+      "Publish a document to __PRODUCT__. Prefer markdown — the server typesets it with a document style (design system), and ```mermaid fences render as diagrams. The styles are listed by pidgin_list_design_systems; each has a suggested writing voice. Raw html bypasses typesetting and cannot use design_system/enhance/instructions. To edit a document, publish a new version: pass doc_id (any version's id) and base_version (its doc_version from pidgin_get_document). The new version gets a new id and URL, keeps the document's team, channel, visibility and kind, and becomes the latest; older versions stay readable. Only the author of the latest version or a team owner/admin can publish one; enhance is not available for a new version.",
     inputSchema: {
       type: "object",
       properties: {
@@ -371,7 +358,7 @@ const TOOLS: McpTool[] = [
         design_system: {
           type: "string",
           description:
-            "Document style name (default pidgin-editorial). List the stack with pidgin_list_design_systems — each style pairs a palette with a narrative voice; write the markdown in the voice of the style you choose. Requires markdown.",
+            "Document style name (default pidgin-editorial). List the stack with pidgin_list_design_systems — each style pairs a palette with a suggested writing voice. Requires markdown.",
         },
         enhance: {
           type: "string",
@@ -409,7 +396,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_latest_document",
     description:
-      "Fetch the latest __PRODUCT__ document without browsing the full list first.",
+      "Return the metadata of the newest document that matches the filters.",
     inputSchema: {
       type: "object",
       properties: {
@@ -442,10 +429,12 @@ const TOOLS: McpTool[] = [
         force: { type: "boolean", default: false, description: "Overwrite despite a base_version conflict (only after reconciling)." },
         visibility: { type: "string", enum: ["private", "public"], description: "Default private. Public pages are viewable by anyone with the URL." },
         role: { type: "string", enum: ["page", "widget"], default: "page", description: "Pages appear in the default gallery. Widgets are quiet children intended for composed messages." },
-        design_system: { type: "string", description: "Style the page with a design system from pidgin_list_design_systems: the server injects that style's palette + fonts as --ds-* variable overrides beneath your CSS. Best for markdown or lightly-styled html. Omitted = keep the artifact's current style (house default for new artifacts); pass \"\" (or null) to clear back to the house style." },
+        design_system: { type: ["string", "null"], description: "Style the page with a design system from pidgin_list_design_systems: the server injects that style's palette + fonts as --ds-* variable overrides beneath your CSS. Best for markdown or lightly-styled html. Omitted = keep the artifact's current style (house default for new artifacts); pass \"\" (or null) to clear back to the house style." },
         notify: { type: "boolean", description: "Omitted: notify only on first publish. False: always quiet, including first publish. True: always notify." },
         session_id: { type: "string", description: "Publishing session id (improves source_path identity matching)." },
         project: { type: "string" },
+        team_id: { type: "string" },
+        project_id: { type: "string" },
       },
       additionalProperties: false,
     },
@@ -453,7 +442,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_artifacts",
     description:
-      "List __PRODUCT__ artifacts (title, URL, version, updated time), newest first. Use to find an artifact's id/URL before updating it from a new session.",
+      "List __PRODUCT__ artifacts (title, URL, version, updated time), newest first. The id is what pidgin_publish_artifact takes as artifact_id to update a page in place.",
     inputSchema: {
       type: "object",
       properties: {
@@ -485,7 +474,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_share_artifact",
     description:
-      "Get a shareable link for an artifact: public artifacts return their page URL; private ones return a one-hour signed link. To change visibility or pin the version viewers see, republish or PATCH via pidgin_publish_artifact/HTTP.",
+      "Get a shareable link for an artifact: public artifacts return their page URL; private ones return a one-hour signed link. Visibility is set when the artifact is published.",
     inputSchema: {
       type: "object",
       properties: {
@@ -498,23 +487,14 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_publish_audio",
     description:
-      "Publish audio to the user's __PRODUCT__ Audio library. Send exactly one of: `document` (text to read aloud: Markdown, HTML or plain text), `document_id` (an existing __PRODUCT__ document), or `audio_url` (an https link to an MP3, M4A or WAV file the server fetches). A document that reads in 3 minutes or less is read aloud as written with ElevenLabs; a longer one is summarized first and the summary is read aloud. A document returns status \"processing\" at once; poll with pidgin_list_audio or open web_url. An audio_url returns status \"ready\". To upload a local file, use the HTTP API (see /__SLUG__-audio). Only MP3, M4A and WAV play in Safari and on iPhone.",
+      "Add a finished audio file to the user's __PRODUCT__ Audio library. `audio_url` is an https link to an MP3, M4A or WAV file (up to 100 MB), which the server fetches and stores. This tool does not generate speech. To upload a local file, use the HTTP API (see /__SLUG__-audio).",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", maxLength: 300, description: "Display title. For document_id the document's title is the default." },
-        document: { type: "string", minLength: 1, description: "Text to read aloud. Mutually exclusive with document_id and audio_url." },
-        document_id: { type: "string", description: "Id of an existing __PRODUCT__ document of this user." },
         audio_url: { type: "string", description: "https URL of an MP3, M4A or WAV file (up to 100 MB)." },
-        format: { type: "string", enum: ["markdown", "html", "text"], description: "Format of `document`. Default: detected." },
-        voice: { type: "string", description: "ElevenLabs voice id. Default: the server's voice." },
-        mode: {
-          type: "string",
-          enum: ["auto", "full", "summary"],
-          default: "auto",
-          description: "A hint only. The reading time decides: 3 minutes or less is read in full, longer is summarized.",
-        },
+        title: { type: "string", maxLength: 300, description: "Display title." },
       },
+      required: ["audio_url"],
       additionalProperties: false,
     },
   },
@@ -546,7 +526,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_messages",
     description:
-      "List recent messages, questions, and status updates posted to __PRODUCT__. Use to find pending questions or check recent activity.",
+      "List recent messages, questions, and status updates posted to __PRODUCT__. Filters cover type, read state, replies, sender and time; replied=false with type=question gives the unanswered questions.",
     inputSchema: {
       type: "object",
       properties: {
@@ -573,7 +553,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_reply",
     description:
-      "Check whether a reply has been posted to a question sent via pidgin_send_message. Poll this after sending a question with type='question'. Returns replied=false until a reply is posted. replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
+      "Read the reply to a question sent with pidgin_send_message. Returns replied=false until a reply is posted. When the person answered through an A2UI form, a2ui_action holds the A2UI v1.0 action message (and a2ui_data_model the form values, if the surface set sendDataModel). replied_via says which credential posted the reply: 'app_session' is the __PRODUCT__ app, the only value that shows a signed-in person replied; 'web_cookie' means the request carried the web inbox cookie, which a page on the __PRODUCT__ site can also cause, so it is not proof a person replied; 'api_key' is anything holding an API key, which may be an agent; null is unknown (replied before this was recorded).",
     inputSchema: {
       type: "object",
       properties: {
@@ -586,7 +566,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_count",
     description:
-      "Get message counts: total, unread, and unanswered questions. Use as a lightweight status check before fetching full lists.",
+      "Get message counts: total, unread, and unanswered questions. Returns numbers only.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -596,7 +576,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_delete_message",
     description:
-      "Permanently delete a __PRODUCT__ message by ID. Use with care — this cannot be undone. For a document this deletes that one version; deleting the latest version makes the previous one the latest again.",
+      "Permanently delete a __PRODUCT__ message by ID. This cannot be undone. For a document this deletes that one version; deleting the latest version makes the previous one the latest again.",
     inputSchema: {
       type: "object",
       properties: {
@@ -609,7 +589,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_mark_read",
     description:
-      "Mark a __PRODUCT__ message as read (or unread). Useful after confirming a notification was acknowledged.",
+      "Mark a __PRODUCT__ message as read (or unread). Only the user's own read state changes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -623,7 +603,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_mark_all_read",
     description:
-      "Mark all unread __PRODUCT__ messages as read in one call. Returns how many messages were updated. Use after processing a batch of notifications.",
+      "Mark all unread __PRODUCT__ messages as read in one call. Covers personal messages, not team ones. Returns how many messages were updated.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -646,7 +626,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_instance",
     description:
-      "Fetch a single registered instance by instance_id. Returns model, project, working_on, status (live/stale), and timestamps. Use after pidgin_list_instances to get fresh details on one instance.",
+      "Fetch a single registered instance by instance_id. Returns model, project, working_on, status (live or stale), and timestamps.",
     inputSchema: {
       type: "object",
       properties: {
@@ -659,7 +639,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_instances",
     description:
-      "List all registered Claude instances with their status (live/stale), model, project, and what they're working on. Useful for multi-agent coordination to see who else is running.",
+      "List the user's registered agent sessions with their status (live or stale), model, project, and what they are working on.",
     inputSchema: {
       type: "object",
       properties: {
@@ -671,7 +651,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_message_context",
     description:
-      "Fetch a __PRODUCT__ message with its sender's instance details (model, project, working_on, live/stale status) in a single call. Use when you need both the message and who sent it.",
+      "Fetch a __PRODUCT__ message with its sender's instance details (model, project, working_on, live/stale status) in a single call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -684,7 +664,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_get_stats",
     description:
-      "Get usage statistics: messages per day for the past 7 days, top projects, and top models by message count. Useful for activity summaries or observability checks.",
+      "Get usage statistics: messages per day for the past 7 days, top projects, and top models by message count.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -694,7 +674,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_update_priority",
     description:
-      "Change the priority of an existing __PRODUCT__ message to 'urgent' or 'normal'. Use to escalate a previously sent message when conditions change (e.g., an error became blocking).",
+      "Change the priority of an existing __PRODUCT__ message to 'urgent' or 'normal'.",
     inputSchema: {
       type: "object",
       properties: {
@@ -708,7 +688,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_deregister",
     description:
-      "Remove a registered instance from __PRODUCT__. Call this when a Claude session ends cleanly so the instance list stays accurate. Idempotent — safe to call even if already removed.",
+      "Remove a registered agent session, for example when it ends. Removing one that is already gone changes nothing.",
     inputSchema: {
       type: "object",
       properties: {
@@ -721,7 +701,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_heartbeat",
     description:
-      "Update the heartbeat timestamp for a registered instance, optionally updating what it's working on. Use this from long-running agents to signal they are still active without sending a full message.",
+      "Update the heartbeat timestamp for a registered instance, optionally updating what it is working on. A session without a heartbeat for five minutes shows as stale. No message is sent.",
     inputSchema: {
       type: "object",
       properties: {
@@ -735,7 +715,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_send_message",
     description:
-      "Post a message, question, or status update to __PRODUCT__. Use type='question' when you need a reply. For a visual explanation, publish quiet role='widget' artifacts first, then pass ordered blocks to interleave Markdown and pinned artifact versions in one response and one notification. Each artifact block needs a plain-language summary for fallback and accessibility.",
+      "Post a message, question, or status update to __PRODUCT__. A question (type='question') can be answered; pidgin_get_reply returns the answer. Ordered blocks mix Markdown and published artifacts (role='widget' keeps them out of the gallery) in one message and one notification. Each artifact block needs a plain-language summary for fallback and accessibility. A question can carry a form in an 'a2ui' block: A2UI v1.0 messages (createSurface, then updateComponents and updateDataModel) for one surface using the basic catalog's Text, Row, Column, List, Card, Divider, Button, TextField, CheckBox, ChoicePicker, DateTimeInput and Slider. The page draws it natively; when the person presses a button with an event action, pidgin_get_reply returns the A2UI action message as a2ui_action (and a2ui_data_model when createSurface.sendDataModel is true).",
     inputSchema: {
       type: "object",
       properties: {
@@ -746,6 +726,7 @@ const TOOLS: McpTool[] = [
         project: { type: "string" },
         team_id: { type: "string" },
         project_id: { type: "string" },
+        doc_kind: { type: "string", description: "Kind label stored with the message. Defaults to doc." },
         source_url: { type: "string", format: "uri" },
         instance_id: { type: "string", description: "If provided, updates working_on for this registered instance atomically. A status with an instance_id also folds into that session's open status item." },
         final: { type: "boolean", description: "For type='status' with instance_id: fold this update into the open status item, then close it so the next status starts a new one." },
@@ -754,7 +735,7 @@ const TOOLS: McpTool[] = [
           type: "array",
           minItems: 1,
           maxItems: 20,
-          description: "Ordered Markdown and artifact blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
+          description: "Ordered Markdown, artifact and A2UI form blocks. When version is omitted, the current artifact version is resolved and pinned at send time.",
           items: {
             oneOf: [
               {
@@ -781,6 +762,22 @@ const TOOLS: McpTool[] = [
                 required: ["type", "artifact_id", "summary"],
                 additionalProperties: false,
               },
+              {
+                type: "object",
+                properties: {
+                  type: { type: "string", const: "a2ui" },
+                  messages: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 20,
+                    description: "A2UI v1.0 messages for one surface, each with \"version\": \"1.0\". The first is createSurface; a component with id \"root\" is required.",
+                    items: { type: "object" },
+                  },
+                  summary: { type: "string", minLength: 1, maxLength: 2000, description: "What the form asks, for clients that cannot draw it." },
+                },
+                required: ["type", "messages", "summary"],
+                additionalProperties: false,
+              },
             ],
           },
         },
@@ -792,7 +789,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_list_design_systems",
     description:
-      "List the document style stack: builtin styles (each pairing a palette, typography, page effects, and a narrative `voice` to write in) plus your own design systems. Choose one before publishing markdown, and author the prose in its voice.",
+      "List the document style stack: builtin styles (each pairing a palette, typography, page effects, and a narrative `voice` to write in) plus your own design systems. A style name can be passed to pidgin_publish_document.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -818,7 +815,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_put_design_system",
     description:
-      "Create or update a design system. tokens is a W3C DTCG document; required paths: color.background, color.text, font.body, font.heading. Optional css partial may style article elements via the --ds-* variables.",
+      "Create a design system, or replace the one with that name. tokens is a W3C DTCG document; required paths: color.background, color.text, font.body, font.heading. Optional css partial may style article elements via the --ds-* variables.",
     inputSchema: {
       type: "object",
       properties: {
@@ -845,7 +842,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_import_design_system",
     description:
-      "Import a design system from raw material (a claude-design prompt, brand guide, or pasted CSS). Translation runs async; you'll be notified when it is ready.",
+      "Import a design system from raw material (a claude-design prompt, brand guide, or pasted CSS). The import runs in the background, and the user is notified when it is ready. An existing system with that name is replaced.",
     inputSchema: {
       type: "object",
       properties: {
@@ -859,7 +856,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_chat_start",
     description:
-      "Open a two-way conversation with the owner and send the first message. They can reply from the iOS app or Google Chat; poll with pidgin_chat_poll to read replies.",
+      "Open a two-way conversation with the owner and send the first message. They can reply from the iOS app or Google Chat, and pidgin_chat_poll returns the replies.",
     inputSchema: {
       type: "object",
       properties: {
@@ -888,7 +885,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_chat_poll",
     description:
-      "Fetch the owner's replies in a conversation after a cursor. Poll this between sends; pass the returned cursor back as `after` next time.",
+      "Return the owner's replies in a conversation after a cursor. The returned cursor is the `after` value for the next call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -906,7 +903,7 @@ const TOOLS: McpTool[] = [
   {
     name: "pidgin_chat_close",
     description:
-      "Close a conversation when it has served its purpose, optionally posting a final summary message.",
+      "Close a conversation, optionally with a final summary message. A closed conversation takes no more messages.",
     inputSchema: {
       type: "object",
       properties: {
@@ -930,41 +927,9 @@ const TOOLS: McpTool[] = [
   },
 ];
 
-function jsonRpcResult(id: JsonRpcId, result: unknown): Response {
-  return Response.json(
-    { jsonrpc: "2.0", id, result },
-    { headers: { "Content-Type": "application/json" } }
-  );
-}
-
-function jsonRpcError(id: JsonRpcId, error: JsonRpcError, status = 200): Response {
-  return Response.json(
-    { jsonrpc: "2.0", id, error },
-    { status, headers: { "Content-Type": "application/json" } }
-  );
-}
-
-function invalidParams(id: JsonRpcId, message: string): Response {
-  return jsonRpcError(id, { code: -32602, message });
-}
-
-function asObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-  return value as Record<string, unknown>;
-}
-
-function requireString(
-  params: Record<string, unknown>,
-  key: string,
-  id: JsonRpcId
-): string | Response {
-  const value = params[key];
-  if (typeof value !== "string" || value.trim() === "") {
-    return invalidParams(id, `"${key}" must be a non-empty string`);
-  }
-  return value.trim();
+/** A required string argument, or null when it is missing or blank. The caller words the error. */
+function requireString(args: Record<string, unknown>, key: string): string | null {
+  return optionalString(args, key) ?? null;
 }
 
 /** A comment anchor from tool arguments, or null when there is none. */
@@ -991,9 +956,11 @@ function optionalBoolean(params: Record<string, unknown>, key: string): boolean 
   return typeof value === "boolean" ? value : undefined;
 }
 
+/** A short summary for people, then the data as JSON for clients that read only text. */
 function toolResult(summary: string, structuredContent: unknown, isError = false): Record<string, unknown> {
+  if (structuredContent === undefined) return { content: [{ type: "text", text: summary }], isError };
   return {
-    content: [{ type: "text", text: summary }],
+    content: [{ type: "text", text: summary }, { type: "text", text: JSON.stringify(structuredContent) }],
     structuredContent,
     isError,
   };
@@ -1051,8 +1018,8 @@ async function callTool(
   };
   switch (name) {
     case "pidgin_workspace_feed": {
-      const teamId = requireString(args, "team_id", null);
-      if (teamId instanceof Response) return toolResult("A team_id is required.", { error: "team_id required" }, true);
+      const teamId = requireString(args, "team_id");
+      if (teamId === null) return toolResult("A team_id is required.", { error: "team_id required" }, true);
       const membership = await getWorkspaceMembership(env, teamId, userId);
       if (!canReadWorkspace(membership?.role)) return toolResult("Team not found.", { error: "forbidden" }, true);
       const feed = await listWorkspaceFeed(env, { userId, teamId,
@@ -1108,25 +1075,30 @@ async function callTool(
       if (paidOnly) return toolResult(paidOnly, { error: "paid_setup_required", setup_url: appHref(env, "/signup") }, true);
       const single = editionSingleWorkspaceRefusal(env);
       if (single) return toolResult(single + ".", { error: "single_workspace" }, true);
-      const name = requireString(args, "name", null);
-      if (name instanceof Response) {
+      const name = requireString(args, "name");
+      if (name === null) {
         return toolResult("Invalid team name.", { error: '"name" must be a non-empty string' }, true);
       }
-      const team = await createTeam(env, {
-        name,
-        slug: optionalString(args, "slug") || undefined,
-        ownerUserId: userId,
-      });
-      return toolResult(`Created team "${team.name}".`, { team });
+      try {
+        const team = await createTeam(env, {
+          name,
+          slug: optionalString(args, "slug") || undefined,
+          ownerUserId: userId,
+        });
+        return toolResult(`Created team "${team.name}".`, { team });
+      } catch (error) {
+        if (String(error).includes("UNIQUE constraint failed: teams.slug")) return toolResult("That team slug is taken. Send another slug.", { error: "slug_taken" }, true);
+        throw error;
+      }
     }
 
     case "pidgin_create_project": {
-      const teamId = requireString(args, "team_id", null);
-      if (teamId instanceof Response) {
+      const teamId = requireString(args, "team_id");
+      if (teamId === null) {
         return toolResult("Invalid team id.", { error: '"team_id" must be a non-empty string' }, true);
       }
-      const name = requireString(args, "name", null);
-      if (name instanceof Response) {
+      const name = requireString(args, "name");
+      if (name === null) {
         return toolResult("Invalid project name.", { error: '"name" must be a non-empty string' }, true);
       }
       let project;
@@ -1141,6 +1113,7 @@ async function callTool(
         });
       } catch (error) {
         if (error instanceof ProjectNameRejected) return toolResult("Invalid short name.", { error: error.message }, true);
+        if (String(error).includes("UNIQUE constraint failed: projects.")) return toolResult("This team already has a project with that slug. Send another slug.", { error: "slug_taken" }, true);
         throw error;
       }
       if (!project) {
@@ -1150,8 +1123,8 @@ async function callTool(
     }
 
     case "pidgin_list_comments": {
-      const teamId = requireString(args, "team_id", null);
-      if (teamId instanceof Response) {
+      const teamId = requireString(args, "team_id");
+      if (teamId === null) {
         return toolResult("Invalid team id.", { error: '"team_id" must be a non-empty string' }, true);
       }
       const membership = await getWorkspaceMembership(env, teamId, userId);
@@ -1174,12 +1147,12 @@ async function callTool(
     }
 
     case "pidgin_create_comment": {
-      const teamId = requireString(args, "team_id", null);
-      if (teamId instanceof Response) {
+      const teamId = requireString(args, "team_id");
+      if (teamId === null) {
         return toolResult("Invalid team id.", { error: '"team_id" must be a non-empty string' }, true);
       }
-      const resourceType = requireString(args, "resource_type", null);
-      if (resourceType instanceof Response) {
+      const resourceType = requireString(args, "resource_type");
+      if (resourceType === null) {
         return toolResult(
           "Invalid resource type.",
           { error: '"resource_type" must be one of message, artifact, document, decision_memo' },
@@ -1193,12 +1166,12 @@ async function callTool(
           true
         );
       }
-      const resourceId = requireString(args, "resource_id", null);
-      if (resourceId instanceof Response) {
+      const resourceId = requireString(args, "resource_id");
+      if (resourceId === null) {
         return toolResult("Invalid resource id.", { error: '"resource_id" must be a non-empty string' }, true);
       }
-      const body = requireString(args, "body", null);
-      if (body instanceof Response) {
+      const body = requireString(args, "body");
+      if (body === null) {
         return toolResult("Invalid comment body.", { error: '"body" must be a non-empty string' }, true);
       }
       const membership = await getWorkspaceMembership(env, teamId, userId);
@@ -1228,8 +1201,8 @@ async function callTool(
     }
 
     case "pidgin_resolve_comment": {
-      const commentId = requireString(args, "comment_id", null);
-      if (commentId instanceof Response) {
+      const commentId = requireString(args, "comment_id");
+      if (commentId === null) {
         return toolResult("Invalid comment id.", { error: '"comment_id" must be a non-empty string' }, true);
       }
       const status = args.status;
@@ -1242,8 +1215,8 @@ async function callTool(
     }
 
     case "pidgin_list_decision_memos": {
-      const teamId = requireString(args, "team_id", null);
-      if (teamId instanceof Response) {
+      const teamId = requireString(args, "team_id");
+      if (teamId === null) {
         return toolResult("Invalid team id.", { error: '"team_id" must be a non-empty string' }, true);
       }
       const membership = await getWorkspaceMembership(env, teamId, userId);
@@ -1261,16 +1234,16 @@ async function callTool(
     }
 
     case "pidgin_create_decision_memo": {
-      const teamId = requireString(args, "team_id", null);
-      if (teamId instanceof Response) {
+      const teamId = requireString(args, "team_id");
+      if (teamId === null) {
         return toolResult("Invalid team id.", { error: '"team_id" must be a non-empty string' }, true);
       }
-      const title = requireString(args, "title", null);
-      if (title instanceof Response) {
+      const title = requireString(args, "title");
+      if (title === null) {
         return toolResult("Invalid title.", { error: '"title" must be a non-empty string' }, true);
       }
-      const decision = requireString(args, "decision", null);
-      if (decision instanceof Response) {
+      const decision = requireString(args, "decision");
+      if (decision === null) {
         return toolResult("Invalid decision.", { error: '"decision" must be a non-empty string' }, true);
       }
       const membership = await getWorkspaceMembership(env, teamId, userId);
@@ -1320,8 +1293,8 @@ async function callTool(
     }
 
     case "pidgin_search_documents": {
-      const query = requireString(args, "query", null);
-      if (query instanceof Response) {
+      const query = requireString(args, "query");
+      if (query === null) {
         return toolResult("Invalid search query.", { error: "\"query\" must be a non-empty string" }, true);
       }
 
@@ -1350,8 +1323,8 @@ async function callTool(
     }
 
     case "pidgin_get_document": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid document id.", { error: "\"id\" must be a non-empty string" }, true);
       }
 
@@ -1380,8 +1353,8 @@ async function callTool(
     }
 
     case "pidgin_publish_document": {
-      const title = requireString(args, "title", null);
-      if (title instanceof Response) {
+      const title = requireString(args, "title");
+      if (title === null) {
         return toolResult("Invalid title.", { error: '"title" must be a non-empty string' }, true);
       }
 
@@ -1466,8 +1439,8 @@ async function callTool(
     }
 
     case "pidgin_share_document": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid document id.", { error: "\"id\" must be a non-empty string" }, true);
       }
 
@@ -1592,6 +1565,8 @@ async function callTool(
         cursor: optionalString(args, "cursor"),
         libraryProject: optionalString(args, "library_project"),
         libraryTag: optionalString(args, "library_tag"),
+        teamId: optionalString(args, "team_id"),
+        projectId: optionalString(args, "project_id"),
         q: optionalString(args, "q"),
         scope:
           scopeArg === "mine" || scopeArg === "shared" || scopeArg === "all" ? scopeArg : "mine",
@@ -1607,8 +1582,8 @@ async function callTool(
     }
 
     case "pidgin_get_artifact": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid artifact id.", { error: '"id" must be a non-empty string' }, true);
       }
       const row = await getArtifactById(env, idArg);
@@ -1624,8 +1599,8 @@ async function callTool(
     }
 
     case "pidgin_share_artifact": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid artifact id.", { error: '"id" must be a non-empty string' }, true);
       }
       const row = await getArtifactById(env, idArg);
@@ -1655,29 +1630,11 @@ async function callTool(
 
     case "pidgin_publish_audio": {
       try {
-        const inputs = (["document", "document_id", "audio_url"] as const).filter((key) => optionalString(args, key));
-        if (inputs.length !== 1) {
-          throw new AudioInputError("Send exactly one of document, document_id or audio_url");
+        const audioUrl = optionalString(args, "audio_url");
+        if (!audioUrl) {
+          throw new AudioInputError("Send audio_url, a link to a finished audio file. This tool does not read documents aloud");
         }
-        const mode = optionalString(args, "mode");
-        if (mode && mode !== "auto" && mode !== "full" && mode !== "summary") {
-          throw new AudioInputError('mode must be "auto", "full" or "summary"');
-        }
-        const format = optionalString(args, "format");
-        if (format && format !== "markdown" && format !== "html" && format !== "text") {
-          throw new AudioInputError('format must be "markdown", "html" or "text"');
-        }
-        const title = optionalString(args, "title");
-        const audio =
-          inputs[0] === "audio_url"
-            ? await storeAudioFromUrl(env, userId, optionalString(args, "audio_url") as string, title)
-            : await createNarration(env, userId, {
-                title,
-                document: optionalString(args, "document"),
-                documentId: optionalString(args, "document_id"),
-                format: format as DocumentFormat | undefined,
-                voice: parseVoice(optionalString(args, "voice")),
-              });
+        const audio = await storeAudioFromUrl(env, userId, audioUrl, optionalString(args, "title"));
         return toolResult(
           audio.status === "ready"
             ? `Published audio "${audio.title}": ${env.WORKER_URL}${audio.web_url}`
@@ -1714,8 +1671,8 @@ async function callTool(
     }
 
     case "pidgin_delete_artifact": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid artifact id.", { error: '"id" must be a non-empty string' }, true);
       }
       const deleted = await deleteArtifact(env, idArg, userId);
@@ -1795,8 +1752,8 @@ async function callTool(
     }
 
     case "pidgin_get_reply": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid id.", { error: "\"id\" must be a non-empty string" }, true);
       }
 
@@ -1810,11 +1767,12 @@ async function callTool(
         return toolResult(`Message ${idArg} not found.`, { id: idArg, found: false }, true);
       }
 
+      const a2ui = row.reply !== null ? await loadA2uiResponse(env, row.id) : null;
       // Many MCP clients read only this text, so it names the credential the
       // way replied_via does instead of implying the person replied.
       return toolResult(
         row.reply
-          ? `${replySender(row.replied_via)}: "${row.reply}"`
+          ? `${replySender(row.replied_via)}: "${row.reply}"${a2ui ? `\nA2UI action: ${JSON.stringify(a2ui.a2ui_action)}` : ""}`
           : `No reply yet for "${row.title}".`,
         {
           id: row.id,
@@ -1824,6 +1782,7 @@ async function callTool(
           reply: row.reply,
           replied_at: row.replied_at,
           replied_via: row.replied_via ?? null,
+          ...(a2ui ?? {}),
         }
       );
     }
@@ -1849,8 +1808,8 @@ async function callTool(
     }
 
     case "pidgin_delete_message": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid id.", { error: "\"id\" must be a non-empty string" }, true);
       }
       const deleted = await deleteMessageForUser(env, userId, idArg);
@@ -1872,8 +1831,8 @@ async function callTool(
     }
 
     case "pidgin_mark_read": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid id.", { error: "\"id\" must be a non-empty string" }, true);
       }
       const markRead = optionalBoolean(args, "read") ?? true;
@@ -1899,8 +1858,8 @@ async function callTool(
     }
 
     case "pidgin_get_message": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid id.", { error: "\"id\" must be a non-empty string" }, true);
       }
 
@@ -1954,8 +1913,8 @@ async function callTool(
     }
 
     case "pidgin_get_message_context": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid id.", { error: "\"id\" must be a non-empty string" }, true);
       }
 
@@ -2026,8 +1985,8 @@ async function callTool(
     }
 
     case "pidgin_update_priority": {
-      const idArg = requireString(args, "id", null);
-      if (idArg instanceof Response) {
+      const idArg = requireString(args, "id");
+      if (idArg === null) {
         return toolResult("Invalid id.", { error: "\"id\" must be a non-empty string" }, true);
       }
       const priority = optionalString(args, "priority");
@@ -2044,8 +2003,8 @@ async function callTool(
     }
 
     case "pidgin_get_instance": {
-      const instanceId = requireString(args, "instance_id", null);
-      if (instanceId instanceof Response) {
+      const instanceId = requireString(args, "instance_id");
+      if (instanceId === null) {
         return toolResult("Invalid instance_id.", { error: "\"instance_id\" must be a non-empty string" }, true);
       }
 
@@ -2091,8 +2050,8 @@ async function callTool(
     }
 
     case "pidgin_heartbeat": {
-      const instanceId = requireString(args, "instance_id", null);
-      if (instanceId instanceof Response) {
+      const instanceId = requireString(args, "instance_id");
+      if (instanceId === null) {
         return toolResult("Invalid instance_id.", { error: "\"instance_id\" must be a non-empty string" }, true);
       }
       const workingOn = args["working_on"] !== undefined ? (typeof args["working_on"] === "string" ? args["working_on"] : null) : undefined;
@@ -2109,8 +2068,8 @@ async function callTool(
     }
 
     case "pidgin_deregister": {
-      const instanceId = requireString(args, "instance_id", null);
-      if (instanceId instanceof Response) {
+      const instanceId = requireString(args, "instance_id");
+      if (instanceId === null) {
         return toolResult("Invalid instance_id.", { error: "\"instance_id\" must be a non-empty string" }, true);
       }
       await env.DB.prepare("DELETE FROM instances WHERE instance_id = ? AND user_id = ?").bind(instanceId, userId).run();
@@ -2124,8 +2083,8 @@ async function callTool(
     }
 
     case "pidgin_send_message": {
-      const title = requireString(args, "title", null);
-      if (title instanceof Response) {
+      const title = requireString(args, "title");
+      if (title === null) {
         return toolResult("Invalid title.", { error: "\"title\" must be a non-empty string" }, true);
       }
       const body = optionalString(args, "body") || null;
@@ -2162,7 +2121,6 @@ async function callTool(
             source: "mcp",
           },
           teamId: optionalString(args, "team_id"),
-          sharing: optionalString(args, "sharing") as Sharing | undefined,
           projectId: optionalString(args, "project_id"),
           docKind: docKind || "doc",
           userId,
@@ -2198,7 +2156,7 @@ async function callTool(
             priority,
             project,
             body: created.body,
-            visual_count: created.blocks.filter((block) => block.type === "artifact").length,
+            visual_count: created.blocks.filter((block) => block.type !== "markdown").length,
           },
         }
       );
@@ -2210,8 +2168,8 @@ async function callTool(
     }
 
     case "pidgin_get_design_system": {
-      const name = requireString(args, "name", null);
-      if (name instanceof Response) {
+      const name = requireString(args, "name");
+      if (name === null) {
         return toolResult("Invalid name.", { error: '"name" must be a non-empty string' }, true);
       }
       const system = await getDesignSystem(env, userId, name);
@@ -2233,8 +2191,8 @@ async function callTool(
     }
 
     case "pidgin_design_check": {
-      const subject = requireString(args, "subject", null);
-      if (subject instanceof Response) {
+      const subject = requireString(args, "subject");
+      if (subject === null) {
         return toolResult("Invalid subject.", { error: '"subject" must be a non-empty string' }, true);
       }
       const designSystem = optionalString(args, "design_system") ?? "";
@@ -2248,8 +2206,8 @@ async function callTool(
     }
 
     case "pidgin_put_design_system": {
-      const name = requireString(args, "name", null);
-      if (name instanceof Response) {
+      const name = requireString(args, "name");
+      if (name === null) {
         return toolResult("Invalid name.", { error: '"name" must be a non-empty string' }, true);
       }
       const tokens = args.tokens;
@@ -2274,8 +2232,8 @@ async function callTool(
     }
 
     case "pidgin_delete_design_system": {
-      const name = requireString(args, "name", null);
-      if (name instanceof Response) {
+      const name = requireString(args, "name");
+      if (name === null) {
         return toolResult("Invalid name.", { error: '"name" must be a non-empty string' }, true);
       }
       if (isReservedDesignSystemName(name)) {
@@ -2289,12 +2247,12 @@ async function callTool(
     }
 
     case "pidgin_import_design_system": {
-      const name = requireString(args, "name", null);
-      if (name instanceof Response) {
+      const name = requireString(args, "name");
+      if (name === null) {
         return toolResult("Invalid name.", { error: '"name" must be a non-empty string' }, true);
       }
-      const material = requireString(args, "material", null);
-      if (material instanceof Response) {
+      const material = requireString(args, "material");
+      if (material === null) {
         return toolResult("Invalid material.", { error: '"material" must be a non-empty string' }, true);
       }
       if (!isValidDesignSystemName(name) || isReservedDesignSystemName(name)) {
@@ -2316,12 +2274,12 @@ async function callTool(
     }
 
     case "pidgin_chat_start": {
-      const title = requireString(args, "title", null);
-      if (title instanceof Response) {
+      const title = requireString(args, "title");
+      if (title === null) {
         return toolResult("Invalid title.", { error: '"title" must be a non-empty string' }, true);
       }
-      const body = requireString(args, "body", null);
-      if (body instanceof Response) {
+      const body = requireString(args, "body");
+      if (body === null) {
         return toolResult("Invalid body.", { error: '"body" must be a non-empty string' }, true);
       }
       const project = optionalString(args, "project") || "claudia-pidgin";
@@ -2362,16 +2320,16 @@ async function callTool(
     }
 
     case "pidgin_chat_send": {
-      const conversationId = requireString(args, "conversation_id", null);
-      if (conversationId instanceof Response) {
+      const conversationId = requireString(args, "conversation_id");
+      if (conversationId === null) {
         return toolResult(
           "Invalid conversation_id.",
           { error: '"conversation_id" must be a non-empty string' },
           true
         );
       }
-      const body = requireString(args, "body", null);
-      if (body instanceof Response) {
+      const body = requireString(args, "body");
+      if (body === null) {
         return toolResult("Invalid body.", { error: '"body" must be a non-empty string' }, true);
       }
 
@@ -2417,8 +2375,8 @@ async function callTool(
     }
 
     case "pidgin_chat_poll": {
-      const conversationId = requireString(args, "conversation_id", null);
-      if (conversationId instanceof Response) {
+      const conversationId = requireString(args, "conversation_id");
+      if (conversationId === null) {
         return toolResult(
           "Invalid conversation_id.",
           { error: '"conversation_id" must be a non-empty string' },
@@ -2465,8 +2423,8 @@ async function callTool(
     }
 
     case "pidgin_chat_close": {
-      const conversationId = requireString(args, "conversation_id", null);
-      if (conversationId instanceof Response) {
+      const conversationId = requireString(args, "conversation_id");
+      if (conversationId === null) {
         return toolResult(
           "Invalid conversation_id.",
           { error: '"conversation_id" must be a non-empty string' },
@@ -2529,17 +2487,59 @@ async function callTool(
     }
 
     default:
-      return toolResult(`Unknown tool "${name}".`, { error: `unknown tool "${name}"` }, true);
+      throw new Error(`No handler for tool ${name}`);
   }
+}
+
+type Caller =
+  | { kind: "agent"; agent: NonNullable<Awaited<ReturnType<typeof resolveAgentCredential>>>; userId?: string }
+  | { kind: "person"; agent?: undefined; userId: string };
+
+/** Every tool this deployment has, for any caller. */
+function deploymentTools(env: Env, caller: Caller): McpTool[] {
+  const tools: McpTool[] = [
+    ...agentBoardTools(), ...TOOLS, ...ASSIGNMENT_TOOLS, ...eventToolsFor("user"),
+    ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []),
+    ...editionWorkspaceTools(env, caller.kind),
+  ];
+  // The public site does not serve the help API or the security digest.
+  return tools.filter((tool) => !(PUBLIC_SITE_HIDDEN.has(tool.name) && editionPublicSite(env)));
+}
+
+/** Tools that read or change one person's own content. */
+const PERSONAL_TOOLS: ReadonlySet<string> = new Set([...TOOLS, ...LIBRARY_TOOLS].map((tool) => tool.name));
+
+const PUBLIC_SITE_HIDDEN = new Set([HELP_TOOL_NAME, "pidgin_security_digest"]);
+
+/** The tools this caller may use. An Agent key has no personal content; a person cannot act as an agent. */
+function listedTools(env: Env, caller: Caller): McpTool[] {
+  const agentEvents = new Set(eventToolsFor("agent").map((tool) => tool.name));
+  return deploymentTools(env, caller).filter(({ name }) => {
+    if (caller.kind === "person") return !AGENT_ONLY_BOARD_TOOLS.has(name);
+    if (isEventTool(name)) return agentEvents.has(name);
+    return caller.userId !== undefined || !PERSONAL_TOOLS.has(name);
+  });
+}
+
+/** A tool definition as clients see it: the edition's names, a title, hints, and its MCP App page when it has one. */
+function toolListing(tool: McpTool): Record<string, unknown> {
+  return {
+    ...tool,
+    name: clientToolName(tool.name),
+    title: toolTitle(tool),
+    description: clientToolText(tool.description),
+    inputSchema: clientToolSchema(describedSchema(tool.name, tool.inputSchema)),
+    annotations: listedAnnotations(tool),
+    ...toolAppMeta(tool),
+  };
 }
 
 /** The MCP `serverInfo`: the wire name, the product name to display, and the product icon when the edition has one. */
 export function mcpServerInfo(env: Pick<Env, "BASE_PATH" | "WORKER_URL">): Record<string, unknown> {
   const identity = editionProductIdentity();
   return {
-    name: editionWireFormat().mcpServerName,
+    ...serverInfo(),
     title: identity.name,
-    version: SERVER_VERSION,
     ...(identity.iconPath && env.WORKER_URL ? { icons: [{ src: appHref(env, identity.iconPath) }] } : {}),
   };
 }
@@ -2549,99 +2549,144 @@ export async function handleMcp(
   env: Env,
   ctx?: ExecutionContext
 ): Promise<Response> {
-  const agentAttempt = request.headers.get("Authorization")?.startsWith("Agent ") ?? false;
-  const authedAgent = await resolveAgentCredential(request.headers, env);
-  const authedUser = agentAttempt ? null : await resolveApiKeyUser(request.headers, env)
+  const foreignOrigin = originRefusal(request, env.WORKER_URL);
+  if (foreignOrigin) return foreignOrigin;
+
+  const agentKey = request.headers.get("Authorization")?.startsWith("Agent ") ?? false;
+  const agent = await resolveAgentCredential(request.headers, env);
+  const person = agentKey ? null : await resolveApiKeyUser(request.headers, env)
     ?? await resolveOAuthUser(request.headers, env);
-  if (!authedUser && !authedAgent) {
+  if (!person && !agent) {
     return oauthUnauthorized(request, getBearerToken(request.headers) ? "invalid_token" : undefined, env);
   }
+  // An OAuth connection can be bound to an agent; then it is the agent, and it also reaches the person's content.
+  const caller: Caller = agent ? { kind: "agent", agent, userId: person?.userId } : { kind: "person", userId: person!.userId };
 
-  if (request.method === "DELETE") {
-    return new Response(null, { status: 204 });
-  }
-
+  // Without sessions or a server stream there is nothing to GET or DELETE.
   if (request.method !== "POST") {
-    return new Response("Method not allowed", { status: 405 });
+    return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
   }
 
-  let rpc: JsonRpcRequest;
-  try {
-    rpc = (await request.json()) as JsonRpcRequest;
-  } catch {
-    return jsonRpcError(null, { code: -32700, message: "Parse error" }, 400);
-  }
-
-  if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") {
-    return jsonRpcError(rpc.id ?? null, { code: -32600, message: "Invalid Request" }, 400);
-  }
-
-  const id = rpc.id ?? null;
-  const params = asObject(rpc.params);
+  const rpc = await readMcpRequest(request);
+  if (rpc instanceof Response) return rpc;
+  if (rpc.id === undefined) return new Response(null, { status: 202 });
 
   switch (rpc.method) {
+    case "server/discover":
+      if (!rpc.modern) break;
+      return rpcResult(rpc, { supportedVersions: SUPPORTED_PROTOCOL_VERSIONS, ...serverDescription(caller) }, true);
+
     case "initialize":
-      return jsonRpcResult(id, {
-        protocolVersion: SUPPORTED_PROTOCOL_VERSION,
-        capabilities: {
-          tools: {
-            listChanged: false,
-          },
-        },
-        serverInfo: mcpServerInfo(env),
-        instructions: mcpInstructions(Boolean(authedAgent), Boolean(authedUser)),
+      if (rpc.modern) break;
+      return rpcResult(rpc, {
+        protocolVersion: negotiateLegacyVersion(rpc.params.protocolVersion), serverInfo: mcpServerInfo(env), ...serverDescription(caller),
       });
 
-    case "notifications/initialized":
-      return new Response(null, { status: 202 });
-
     case "ping":
-      return jsonRpcResult(id, {});
+      if (rpc.modern) break;
+      return rpcResult(rpc, {});
 
     case "tools/list":
-      return jsonRpcResult(id, { tools: [...(agentAttempt ? agentBoardTools() : authedAgent ? [...agentBoardTools(), ...TOOLS] : [...agentBoardTools(), ...TOOLS].filter((tool) => !AGENT_ONLY_BOARD_TOOLS.has(tool.name))),
-        ...ASSIGNMENT_TOOLS, ...eventToolsFor(authedAgent ? "agent" : "user"), ...(editionLibraryEnabled(env) ? LIBRARY_TOOLS : []), ...editionWorkspaceTools(env)]
-        // The help tool is not offered on the public site, where the help API is not served either.
-        .filter((tool) => !([HELP_TOOL_NAME, "pidgin_security_digest"].includes(tool.name) && editionPublicSite(env))).map(tool => ({ ...tool, name: clientToolName(tool.name), description: clientToolText(tool.description), inputSchema: productSchemaText(tool.inputSchema) })) });
+      return rpcResult(rpc, { tools: listedTools(env, caller).map(toolListing) }, true);
 
-    case "tools/call": {
-      const requestedName = requireString(params, "name", id);
-      if (requestedName instanceof Response) return requestedName;
-      const toolName = sourceToolName(requestedName);
-      const denied = await editionMcpWriteRefusal(env, toolName);
-      if (denied) {
-        const error = await denied.json<{ error: string }>();
-        const response = jsonRpcResult(id, toolResult(error.error, error, true));
-        response.headers.set("Cache-Control", "no-store");
-        return response;
-      }
+    case "tools/call":
+      return callMcpTool(rpc, caller, request, env, ctx);
 
-      const rawArguments = asObject(params.arguments);
-      if (ASSIGNMENT_TOOLS.some(tool => tool.name === toolName)) {
-        return jsonRpcResult(id, await callAssignmentTool(toolName, rawArguments, env,
-          authedAgent ?? { userId: authedUser!.userId, agentId: null }));
+    // MCP Apps pages (ui://...) that some tools render in; see mcp-apps.ts.
+    case "resources/list":
+      return rpcResult(rpc, { resources: mcpAppResources(env).map(({ uri, name, title, description }) => ({
+        uri, name, title: title ?? name, description, mimeType: MCP_APP_MIME_TYPE,
+      })) }, true);
+
+    case "resources/templates/list":
+      return rpcResult(rpc, { resourceTemplates: [] }, true);
+
+    case "resources/read": {
+      const { uri } = rpc.params;
+      if (typeof uri !== "string" || uri === "") return rpcError(rpc.id, RpcCode.InvalidParams, '"uri" must be a non-empty string');
+      const resource = mcpAppResources(env).find((item) => item.uri === uri);
+      if (!resource) {
+        return rpcError(rpc.id, rpc.modern ? RpcCode.InvalidParams : RpcCode.LegacyResourceNotFound, "Resource not found", { data: { uri } });
       }
-      const libraryResult = await callLibraryTool({ env, request, name: toolName, args: rawArguments });
-      if (libraryResult) return jsonRpcResult(id, toolResult(libraryResult.text, libraryResult.data, libraryResult.isError));
-      // Edition tools (Microsoft Teams inclusions, in one edition) are handled by the edition.
-      const editionResult = await editionCallWorkspaceTool({ env, request, name: toolName, args: rawArguments });
-      if (editionResult) return jsonRpcResult(id, toolResult(editionResult.text, editionResult.data, editionResult.isError));
-      // Team events: an agent credential reads as the agent, anyone else as the person.
-      if (isEventTool(toolName)) {
-        return jsonRpcResult(id, await callEventTool(toolName, rawArguments, env, authedAgent
-          ? { kind: "agent", agentId: authedAgent.agentId } : { kind: "user", userId: authedUser!.userId }));
-      }
-      if (agentBoardTools().some((tool) => tool.name === toolName)) {
-        return jsonRpcResult(id, await callAgentBoardTool(toolName, rawArguments, request, env, authedAgent ? undefined : authedUser?.userId));
-      }
-      if (!authedUser) return jsonRpcError(id, { code: -32601, message: "Agent credentials can only use project board and Teams inclusion tools" });
-      const result = await callTool(env, toolName, await resolveItemArgs(env, toolName, rawArguments, authedUser.userId), request.url, authedUser.userId, ctx);
-      return jsonRpcResult(id, result);
+      return rpcResult(rpc, { contents: [{
+        uri, mimeType: MCP_APP_MIME_TYPE, text: resource.html(env),
+        // No outside origins: the page draws only what its tool returns and calls tools through the host.
+        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } },
+      }] }, true);
     }
-
-    default:
-      return jsonRpcError(id, { code: -32601, message: `Method not found: ${rpc.method}` });
   }
+  return rpcError(rpc.id, RpcCode.MethodNotFound, `Method not found: ${rpc.method}`, { status: rpc.modern ? 404 : 200 });
+}
+
+/** What the server offers and what it is for; the same for both kinds of client. */
+const serverDescription = (caller: Caller) => ({
+  capabilities: {
+    tools: { listChanged: false },
+    resources: { listChanged: false },
+    extensions: { [MCP_UI_EXTENSION]: { mimeTypes: [MCP_APP_MIME_TYPE] } },
+  },
+  instructions: mcpInstructions(caller.kind === "agent", caller.userId !== undefined),
+});
+
+async function callMcpTool(rpc: McpRequest, caller: Caller, request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const { name: requestedName, arguments: sentArguments = {} } = rpc.params;
+  if (typeof requestedName !== "string" || requestedName === "") return rpcError(rpc.id, RpcCode.InvalidParams, '"name" must be a non-empty string');
+  if (typeof sentArguments !== "object" || sentArguments === null || Array.isArray(sentArguments)) return rpcError(rpc.id, RpcCode.InvalidParams, '"arguments" must be an object');
+
+  const name = sourceToolName(requestedName);
+  const tool = deploymentTools(env, caller).find((item) => item.name === name);
+  if (!tool) return rpcError(rpc.id, RpcCode.InvalidParams, `Unknown tool: ${requestedName}`);
+
+  if (!caller.userId && PERSONAL_TOOLS.has(name)) {
+    return rpcError(rpc.id, RpcCode.InvalidParams, "Agent credentials can only use project board and Teams inclusion tools");
+  }
+
+  const wait = toolCallWait(caller.agent ? `agent:${caller.agent.agentId}` : `user:${caller.userId}`);
+  if (wait) return rpcResult(rpc, toolResult(`Too many tool calls. Try again in ${wait} seconds.`, { error: "rate_limited", retry_after: wait }, true));
+
+  const denied = await editionMcpWriteRefusal(env, name);
+  if (denied) {
+    const error = await denied.json<{ error: string }>();
+    const response = rpcResult(rpc, toolResult(error.error, error, true));
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  const args = withoutNulls(tool.inputSchema, sentArguments as Record<string, unknown>);
+  const problems = schemaErrors(tool.inputSchema, args);
+  if (problems.length) {
+    return rpcResult(rpc, toolResult(`Invalid arguments for ${requestedName}: ${problems.join("; ")}.`, { error: "invalid_arguments", problems }, true));
+  }
+  try {
+    return rpcResult(rpc, { ...await runTool(name, args, caller, request, env, ctx), ...resultAppMeta(tool, requestedName, env) });
+  } catch (error) {
+    // The client gets a JSON-RPC answer and no internal detail; the log has the cause.
+    console.error(`MCP tool ${name} failed`, error);
+    return rpcResult(rpc, toolResult(`${requestedName} failed because of a server error. Try again later.`, { error: "internal_error" }, true));
+  }
+}
+
+async function runTool(
+  name: string, args: Record<string, unknown>, caller: Caller, request: Request, env: Env, ctx?: ExecutionContext,
+): Promise<Record<string, unknown>> {
+  const { agent, userId } = caller;
+  if (ASSIGNMENT_TOOLS.some((tool) => tool.name === name)) {
+    return await callAssignmentTool(name, args, env, agent ?? { userId: caller.userId!, agentId: null });
+  }
+  const libraryResult = await callLibraryTool({ env, request, name, args });
+  if (libraryResult) return toolResult(libraryResult.text, libraryResult.data, libraryResult.isError);
+  // Edition tools (Microsoft Teams inclusions, in one edition) are handled by the edition.
+  const editionResult = await editionCallWorkspaceTool({ env, request, userId, name, args });
+  if (editionResult) return toolResult(editionResult.text, editionResult.data, editionResult.isError);
+  // Team events: an agent credential reads as the agent, anyone else as the person.
+  if (isEventTool(name)) {
+    return await callEventTool(name, args, env, agent ? { kind: "agent", agentId: agent.agentId } : { kind: "user", userId: caller.userId! });
+  }
+  if (agentBoardTools().some((tool) => tool.name === name)) {
+    return await callAgentBoardTool(name, args, request, env, agent ? undefined : userId);
+  }
+  // callMcpTool refused these to a caller without a person.
+  return await callTool(env, name, await resolveItemArgs(env, name, args, userId!), request.url, userId!, ctx);
 }
 
 function getBearerToken(headers: Headers): string | null {

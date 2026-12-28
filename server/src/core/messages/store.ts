@@ -11,6 +11,7 @@ import { DocumentSlugTakenError } from "../documents";
 import { DOCUMENT_FAMILY_SQL, documentFamilyBinds } from "../documents/family";
 import { scheduleDispatch } from "../events/dispatch";
 import { emitEvent, eventIdFor, messageRef, userRef } from "../events/emit";
+import { A2uiInputError, MAX_A2UI_BLOCKS, prepareA2uiSurface } from "../a2ui/protocol";
 
 export const MAX_MESSAGE_BLOCKS = 20;
 export const MAX_ARTIFACT_BLOCKS = 6;
@@ -37,7 +38,16 @@ export interface PreparedArtifactBlock {
   artifact_favicon_snapshot: string;
 }
 
-export type PreparedMessageBlock = PreparedMarkdownBlock | PreparedArtifactBlock;
+export interface PreparedA2uiBlock {
+  type: "a2ui";
+  surface_id: string;
+  messages: unknown[];
+  send_data_model: boolean;
+  has_events: boolean;
+  summary: string;
+}
+
+export type PreparedMessageBlock = PreparedMarkdownBlock | PreparedArtifactBlock | PreparedA2uiBlock;
 
 export interface StoredMessageBlockRow {
   message_id: string;
@@ -57,10 +67,14 @@ export interface StoredMessageBlockRow {
   artifact_capabilities: string | null;
   artifact_exists: number | boolean;
   version_exists: number | boolean;
+  a2ui_surface_id?: string | null;
+  a2ui_messages?: string | null;
+  a2ui_action?: string | null;
+  a2ui_data_model?: string | null;
 }
 
 export interface SerializedMessageBlock {
-  type: "markdown" | "artifact";
+  type: "markdown" | "artifact" | "a2ui";
   markdown?: string;
   artifact_id?: string;
   version?: number;
@@ -74,6 +88,25 @@ export interface SerializedMessageBlock {
   artifact_available?: boolean;
   latest_version?: number | null;
   has_capabilities?: boolean;
+  // A2UI blocks: the surface, its messages, and the person's response if any.
+  surface_id?: string;
+  a2ui_messages?: unknown[];
+  a2ui_action?: unknown;
+  a2ui_data_model?: unknown;
+}
+
+/**
+ * The JSON API's form of a block. An A2UI block is sent as a markdown block
+ * holding its summary, with the surface under `a2ui`, so clients that only
+ * know markdown and artifact blocks keep decoding the message.
+ */
+export function apiMessageBlock(block: SerializedMessageBlock): Record<string, unknown> {
+  if (block.type !== "a2ui") return { ...block };
+  return {
+    type: "markdown",
+    markdown: block.summary ?? "",
+    a2ui: { surface_id: block.surface_id, messages: block.a2ui_messages, action: block.a2ui_action ?? null },
+  };
 }
 
 function optionalText(value: unknown, field: string): string | null {
@@ -95,7 +128,8 @@ export async function prepareMessageBlocks(
   env: Env,
   userId: string,
   input: MessageBlockInput[] | undefined,
-  teamId?: string | null
+  teamId?: string | null,
+  messageType?: string
 ): Promise<PreparedMessageBlock[]> {
   if (input === undefined) return [];
   if (!Array.isArray(input) || input.length < 1 || input.length > MAX_MESSAGE_BLOCKS) {
@@ -106,6 +140,7 @@ export async function prepareMessageBlocks(
 
   const prepared: PreparedMessageBlock[] = [];
   let artifactCount = 0;
+  const surfaceIds = new Set<string>();
 
   for (let position = 0; position < input.length; position++) {
     const raw = input[position] as MessageBlockInput;
@@ -126,9 +161,14 @@ export async function prepareMessageBlocks(
       continue;
     }
 
+    if (raw.type === "a2ui") {
+      prepared.push(prepareA2uiBlock(raw, position, surfaceIds, messageType));
+      continue;
+    }
+
     if (raw.type !== "artifact") {
       throw new MessageBlockInputError(
-        `blocks[${position}].type must be "markdown" or "artifact"`
+        `blocks[${position}].type must be "markdown", "artifact" or "a2ui"`
       );
     }
 
@@ -210,11 +250,47 @@ export async function prepareMessageBlocks(
   return prepared;
 }
 
+function prepareA2uiBlock(
+  raw: Extract<MessageBlockInput, { type: "a2ui" }>,
+  position: number,
+  surfaceIds: Set<string>,
+  messageType?: string
+): PreparedA2uiBlock {
+  if (surfaceIds.size >= MAX_A2UI_BLOCKS) {
+    throw new MessageBlockInputError(`"blocks" may contain at most ${MAX_A2UI_BLOCKS} a2ui items`);
+  }
+  if (typeof raw.summary !== "string" || !raw.summary.trim()) {
+    throw new MessageBlockInputError(`blocks[${position}].summary is required for fallback and accessibility`);
+  }
+  if (raw.summary.trim().length > 2_000) {
+    throw new MessageBlockInputError(`blocks[${position}].summary must be at most 2000 characters`);
+  }
+  let surface;
+  try { surface = prepareA2uiSurface(raw.messages, `blocks[${position}]`); }
+  catch (error) { if (error instanceof A2uiInputError) throw new MessageBlockInputError(error.message); throw error; }
+  if (surfaceIds.has(surface.surfaceId)) {
+    throw new MessageBlockInputError(`blocks[${position}] reuses surfaceId "${surface.surfaceId}"`);
+  }
+  // A response is saved as the question's reply, so only a question can take one.
+  if (surface.events.length > 0 && messageType !== undefined && messageType !== "question") {
+    throw new MessageBlockInputError(`blocks[${position}] has buttons that send events; use type "question" so the person's response can reach you`);
+  }
+  surfaceIds.add(surface.surfaceId);
+  return {
+    type: "a2ui",
+    surface_id: surface.surfaceId,
+    messages: surface.messages,
+    send_data_model: surface.sendDataModel,
+    has_events: surface.events.length > 0,
+    summary: raw.summary.trim(),
+  };
+}
+
 export function deriveMessageBody(blocks: PreparedMessageBlock[]): string | null {
   if (blocks.length === 0) return null;
   const parts = blocks.map((block) =>
-    block.type === "markdown"
-      ? block.markdown
+    block.type === "markdown" ? block.markdown
+      : block.type === "a2ui" ? block.summary
       : `${block.label || block.artifact_title_snapshot}: ${block.summary}`
   );
   const body = parts.join("\n\n").trim();
@@ -309,7 +385,7 @@ export async function createMessage(
   }
   catch (err) { if (err instanceof WorkspaceAccessError || err instanceof DocumentAudienceError) throw new MessageBlockInputError(err.message); throw err; }
   if (teamId && input.isPublic) throw new MessageBlockInputError("team documents must remain private");
-  const blocks = await prepareMessageBlocks(env, input.userId, input.blocks, teamId);
+  const blocks = await prepareMessageBlocks(env, input.userId, input.blocks, teamId, input.type);
   const body = input.body ?? deriveMessageBody(blocks);
   // Checked inside the INSERT so two posts racing for one slug cannot both land.
   const slugGuard = input.type === "document" && input.exclusiveDocSlug && input.docSlug
@@ -363,6 +439,17 @@ export async function createMessage(
   ];
 
   blocks.forEach((block, position) => {
+    if (block.type === "a2ui") {
+      // The block row is a markdown fallback; the surface itself sits beside it.
+      statements.push(
+        env.DB.prepare("INSERT INTO message_blocks (message_id, position, kind, markdown) VALUES (?, ?, 'markdown', ?)")
+          .bind(id, position, block.summary),
+        env.DB.prepare(
+          "INSERT INTO message_a2ui_surfaces (message_id, position, surface_id, messages, send_data_model) VALUES (?, ?, ?, ?, ?)"
+        ).bind(id, position, block.surface_id, JSON.stringify(block.messages), block.send_data_model ? 1 : 0)
+      );
+      return;
+    }
     statements.push(
       env.DB.prepare(
         `INSERT INTO message_blocks (message_id, position, kind, markdown, artifact_id,
@@ -472,11 +559,15 @@ export async function loadMessageBlocks(
     `SELECT b.*, a.current_version AS artifact_current_version,
       a.capabilities AS artifact_capabilities,
       CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS artifact_exists,
-      CASE WHEN av.version IS NULL THEN 0 ELSE 1 END AS version_exists
+      CASE WHEN av.version IS NULL THEN 0 ELSE 1 END AS version_exists,
+      s.surface_id AS a2ui_surface_id, s.messages AS a2ui_messages,
+      s.action AS a2ui_action, s.data_model AS a2ui_data_model
      FROM message_blocks b
      LEFT JOIN artifacts a ON a.id = b.artifact_id
      LEFT JOIN artifact_versions av
        ON av.artifact_id = b.artifact_id AND av.version = b.artifact_version
+     LEFT JOIN message_a2ui_surfaces s
+       ON s.message_id = b.message_id AND s.position = b.position
      WHERE b.message_id IN (${placeholders})
      ORDER BY b.message_id, b.position`
   )
@@ -485,7 +576,16 @@ export async function loadMessageBlocks(
 
   for (const row of result.results ?? []) {
     const serialized: SerializedMessageBlock =
-      row.kind === "markdown"
+      row.a2ui_surface_id && row.a2ui_messages
+        ? {
+            type: "a2ui",
+            summary: row.markdown ?? "",
+            surface_id: row.a2ui_surface_id,
+            a2ui_messages: JSON.parse(row.a2ui_messages),
+            a2ui_action: row.a2ui_action ? JSON.parse(row.a2ui_action) : null,
+            a2ui_data_model: row.a2ui_data_model ? JSON.parse(row.a2ui_data_model) : null,
+          }
+      : row.kind === "markdown"
         ? { type: "markdown", markdown: row.markdown ?? "" }
         : {
             type: "artifact",

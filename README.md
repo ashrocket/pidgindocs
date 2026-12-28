@@ -22,6 +22,10 @@ The button installs the open-source Worker in your own Cloudflare account. It us
 
 The server uses Cloudflare Workers, D1, R2, KV, Queues, and a Durable Object. Start with [INSTALL.md](INSTALL.md). The portable template is `server/wrangler.toml`; it contains example values only. Create your own Cloudflare resources and secrets before deployment.
 
+## Browser extension
+
+[clients/browser](clients/browser/README.md) is an extension for Chrome and Safari. It saves pages to your server and shows your inbox and documents, through the same MCP address that agents use.
+
 ## Shell client
 
 The self-hosted API client is `scripts/pidgindocs.sh`. Set the URL and API key for your own Worker before using it:
