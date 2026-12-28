@@ -66,10 +66,14 @@ export function negotiateLegacyVersion(requested: unknown): string {
   return LEGACY_PROTOCOL_VERSIONS.find((version) => version === requested) ?? LEGACY_PROTOCOL_VERSIONS[0];
 }
 
+function isOriginOf(url: string, origin: string): boolean {
+  try { return new URL(url).origin === origin; } catch { return false; }
+}
+
 /** Refuses a browser page on another site (DNS rebinding). Clients that are not browsers send no Origin. */
 export function originRefusal(request: Request, deploymentUrl: string): Response | null {
   const origin = request.headers.get("Origin");
-  if (origin === null || (URL.canParse(deploymentUrl) && new URL(deploymentUrl).origin === origin)) return null;
+  if (origin === null || isOriginOf(deploymentUrl, origin)) return null;
   return rpcError(null, RpcCode.InvalidRequest, "Origin not allowed", { status: 403 });
 }
 
