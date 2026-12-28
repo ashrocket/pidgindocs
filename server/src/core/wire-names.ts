@@ -52,11 +52,11 @@ export function clientToolText(sourceText: string): string {
   return productText(prefix === SOURCE_TOOL_PREFIX ? sourceText : sourceText.split(SOURCE_TOOL_PREFIX).join(prefix));
 }
 
-/** A tool's input schema with the product name in every `description` text. Other texts in the schema stay as they are. */
-export function productSchemaText<T>(schema: T): T {
-  if (Array.isArray(schema)) return schema.map(productSchemaText) as T;
+/** A tool's input schema with the edition's tool and product names in every `description` text. Other texts in the schema stay as they are. */
+export function clientToolSchema<T>(schema: T): T {
+  if (Array.isArray(schema)) return schema.map(clientToolSchema) as T;
   if (schema === null || typeof schema !== "object") return schema;
-  return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, key === "description" && typeof value === "string" ? productText(value) : productSchemaText(value)])) as T;
+  return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, key === "description" && typeof value === "string" ? clientToolText(value) : clientToolSchema(value)])) as T;
 }
 
 const capitalize = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
