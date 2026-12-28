@@ -1,0 +1,107 @@
+{
+  "workspaceLabel": {
+    "message": "Arbetsytans adress"
+  },
+  "example": {
+    "message": "Till exempel:"
+  },
+  "connect": {
+    "message": "Anslut"
+  },
+  "badAddress": {
+    "message": "Ange adressen till din arbetsyta."
+  },
+  "needsPermission": {
+    "message": "Tillåt åtkomst till adressen för att ansluta."
+  },
+  "cannotReach": {
+    "message": "Ingen arbetsyta svarade på adressen. Kontrollera den och försök igen."
+  },
+  "connected": {
+    "message": "Ansluten. Du kan stänga fliken och använda tillägget från verktygsfältet."
+  },
+  "signInDenied": {
+    "message": "Du tillät inte anslutningen."
+  },
+  "signInFailed": {
+    "message": "Inloggningen slutfördes inte. Försök igen."
+  },
+  "signedOut": {
+    "message": "Anslutningen har upphört. Anslut igen."
+  },
+  "disconnect": {
+    "message": "Koppla från"
+  },
+  "tabSave": {
+    "message": "Spara"
+  },
+  "tabInbox": {
+    "message": "Inkorg"
+  },
+  "tabSearch": {
+    "message": "Sök"
+  },
+  "titleLabel": {
+    "message": "Titel"
+  },
+  "whatLabel": {
+    "message": "Vad som sparas"
+  },
+  "kindPage": {
+    "message": "Sidans text"
+  },
+  "kindSelection": {
+    "message": "Markering"
+  },
+  "kindLink": {
+    "message": "Bara länken"
+  },
+  "noteLabel": {
+    "message": "Anteckning (valfritt)"
+  },
+  "projectLabel": {
+    "message": "Vem som kan läsa"
+  },
+  "onlyMe": {
+    "message": "Bara jag"
+  },
+  "save": {
+    "message": "Spara"
+  },
+  "saved": {
+    "message": "Sparat."
+  },
+  "saveFailed": {
+    "message": "Inte sparat."
+  },
+  "open": {
+    "message": "Öppna"
+  },
+  "noPage": {
+    "message": "Öppna en webbsida för att spara den."
+  },
+  "asks": {
+    "message": "Väntar på ditt svar"
+  },
+  "inboxEmpty": {
+    "message": "Inga meddelanden än"
+  },
+  "searchLabel": {
+    "message": "Sök dokument"
+  },
+  "searchButton": {
+    "message": "Sök"
+  },
+  "searchEmpty": {
+    "message": "Inga dokument matchar"
+  },
+  "menu_page": {
+    "message": "Spara sidan"
+  },
+  "menu_selection": {
+    "message": "Spara markeringen"
+  },
+  "menu_link": {
+    "message": "Spara länken"
+  }
+}

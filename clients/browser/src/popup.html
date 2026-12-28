@@ -1,0 +1,70 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title></title>
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icon-48.png" alt="" width="28" height="28">
+    <h1 id="product"></h1>
+  </header>
+  <p id="notice" role="status" hidden></p>
+
+  <main id="connect" hidden>
+    <form id="connect-form">
+      <label for="address" data-text="workspaceLabel"></label>
+      <input id="address" required autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="address-hint">
+      <p class="hint" id="address-hint"></p>
+      <button class="primary" data-text="connect"></button>
+    </form>
+  </main>
+
+  <main id="workspace" hidden>
+    <div role="tablist">
+      <button role="tab" id="tab-save" aria-controls="save" data-text="tabSave"></button>
+      <button role="tab" id="tab-inbox" aria-controls="inbox" data-text="tabInbox"></button>
+      <button role="tab" id="tab-search" aria-controls="search" data-text="tabSearch"></button>
+    </div>
+
+    <section role="tabpanel" id="save" aria-labelledby="tab-save">
+      <form id="save-form">
+        <label for="title" data-text="titleLabel"></label>
+        <input id="title" required maxlength="300">
+        <fieldset>
+          <legend data-text="whatLabel"></legend>
+          <label><input type="radio" name="kind" value="page"><span data-text="kindPage"></span></label>
+          <label><input type="radio" name="kind" value="selection"><span data-text="kindSelection"></span></label>
+          <label><input type="radio" name="kind" value="link"><span data-text="kindLink"></span></label>
+        </fieldset>
+        <label for="note" data-text="noteLabel"></label>
+        <textarea id="note" rows="2"></textarea>
+        <label for="project" data-text="projectLabel"></label>
+        <select id="project"><option value="" data-text="onlyMe"></option></select>
+        <button class="primary" data-text="save"></button>
+      </form>
+    </section>
+
+    <section role="tabpanel" id="inbox" aria-labelledby="tab-inbox" hidden>
+      <ul class="items" id="messages"></ul>
+    </section>
+
+    <section role="tabpanel" id="search" aria-labelledby="tab-search" hidden>
+      <form id="search-form" role="search">
+        <input id="query" type="search" required data-label="searchLabel">
+        <button class="primary" data-text="searchButton"></button>
+      </form>
+      <ul class="items" id="documents"></ul>
+    </section>
+
+    <footer>
+      <a id="workspace-link" target="_blank" rel="noreferrer"></a>
+      <button id="disconnect" class="quiet" data-text="disconnect"></button>
+    </footer>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
