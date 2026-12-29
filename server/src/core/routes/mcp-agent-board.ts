@@ -182,11 +182,13 @@ async function toolResponse(response: Response): Promise<Record<string, unknown>
 }
 
 export async function callAgentBoardTool(
-  name: string, args: Record<string, unknown>, request: Request, env: Env, userId?: string
+  name: string, sentArgs: Record<string, unknown>, request: Request, env: Env, userId?: string
 ): Promise<Record<string, unknown>> {
   const fail = (message: string) => ({ content: [{ type: "text", text: message }], isError: true });
   const definition = agentBoardTools().find((tool) => tool.name === name);
   if (!definition) return fail("Unknown board tool");
+  // agent_name is a self-reported label (mcp-agent-name.ts); callMcpTool has checked it.
+  const { agent_name: agentName, ...args } = sentArgs;
   if (Object.keys(args).some((key) => !Object.hasOwn(definition.inputSchema.properties, key))) {
     return fail("Unknown argument; user and agent identity must come from the credential");
   }
@@ -265,6 +267,8 @@ export async function callAgentBoardTool(
   if (name === "pidgin_post_agent_board") {
     if (typeof args.client_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,79}$/.test(args.client_id)) return fail("client_id must be 8-80 safe characters");
     if (!args.session || typeof args.session !== "object" || Array.isArray(args.session)) return fail("session metadata is required");
+    const session = args.session as Record<string, unknown>;
+    if (agentName && !session.session_name) session.session_name = String(agentName).trim();
     headers.set("Idempotency-Key", args.client_id);
     headers.set("Content-Type", "application/json");
     // The sixth element is sent only when the post carries an intent, reply or recipient.
@@ -272,7 +276,7 @@ export async function callAgentBoardTool(
       .filter((key) => args[key] !== undefined).map((key) => [key, args[key]]));
     response = await handlePostAgentBoard(new Request(url, {
       method: "POST", headers,
-      body: JSON.stringify([args.kind, args.topic, args.body, args.reference ?? 0, args.session,
+      body: JSON.stringify([args.kind, args.topic, args.body, args.reference ?? 0, session,
         ...(Object.keys(extras).length ? [extras] : [])]),
     }), env, args.project_id);
   } else {

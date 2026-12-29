@@ -94,6 +94,7 @@ import { AudioCursorError, listAudioItems } from "../audio/store";
 import { agentBoardTools, AGENT_ONLY_BOARD_TOOLS, callAgentBoardTool, HELP_TOOL_NAME } from "./mcp-agent-board";
 import { callEventTool, eventToolsFor, isEventTool } from "../events/mcp-tools";
 import { appHref } from "../base-path";
+import { agentNameRequired, asksForName, calledBy, NAME_REFUSAL, recordAgentName, withAgentName, withNameReminder } from "../mcp-agent-name";
 import { linkSegment, linkSegments, resolveItemArgs, segmentKey } from "../short-links";
 
 interface McpTool {
@@ -2127,7 +2128,8 @@ async function callTool(
             priority,
             sourceUrl,
           instance: {
-            model: "codex-pidgin-mcp",
+            // The label people see beside the message.
+            model: optionalString(args, "agent_name")?.trim() || "codex-pidgin-mcp",
             session_id: instanceId || `mcp-${crypto.randomUUID()}`,
             project,
             source: "mcp",
@@ -2515,7 +2517,7 @@ function deploymentTools(env: Env, caller: Caller): McpTool[] {
     ...editionWorkspaceTools(env, caller.kind),
   ];
   // The public site does not serve the help API or the security digest.
-  return tools.filter((tool) => !(PUBLIC_SITE_HIDDEN.has(tool.name) && editionPublicSite(env)));
+  return tools.filter((tool) => !(PUBLIC_SITE_HIDDEN.has(tool.name) && editionPublicSite(env))).map((tool) => withAgentName(tool, env));
 }
 
 /** Tools that read or change one person's own content. */
@@ -2664,13 +2666,21 @@ async function callMcpTool(rpc: McpRequest, caller: Caller, request: Request, en
     return response;
   }
 
-  const args = withoutNulls(tool.inputSchema, sentArguments as Record<string, unknown>);
+  // Any tool may be told who is calling; only the tools that speak to others ask for it.
+  const { agent_name: agentName, ...sent } = sentArguments as Record<string, unknown>;
+  const speaks = Object.hasOwn(tool.inputSchema.properties ?? {}, "agent_name");
+  const args = withoutNulls(tool.inputSchema, speaks && agentName !== undefined ? { ...sent, agent_name: agentName } : sent);
+  const speaker = calledBy(args);
+  const unnamed = asksForName(name, speaker);
+  if (unnamed && agentNameRequired(env)) return rpcResult(rpc, toolResult(NAME_REFUSAL, { error: "who_are_you" }, true));
   const problems = schemaErrors(tool.inputSchema, args);
   if (problems.length) {
     return rpcResult(rpc, toolResult(`Invalid arguments for ${requestedName}: ${problems.join("; ")}.`, { error: "invalid_arguments", problems }, true));
   }
   try {
-    return rpcResult(rpc, { ...await runTool(name, args, caller, request, env, ctx), ...resultAppMeta(tool, requestedName, env) });
+    const result = await runTool(name, args, caller, request, env, ctx);
+    if (speaks && speaker && !result.isError) await recordAgentName(env, name, speaker, caller.agent?.userId ?? caller.userId!);
+    return rpcResult(rpc, { ...(unnamed && !result.isError ? withNameReminder(result) : result), ...resultAppMeta(tool, requestedName, env) });
   } catch (error) {
     // The client gets a JSON-RPC answer and no internal detail; the log has the cause.
     console.error(`MCP tool ${name} failed`, error);

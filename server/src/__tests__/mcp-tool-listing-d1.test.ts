@@ -35,7 +35,7 @@ describe("MCP tool listing", () => {
 
   it("offers audio publishing for finished files only, because the directories refuse text-to-speech tools", async () => {
     const audio = (await rpc("tools/list")).tools.find((tool: { name: string }) => tool.name === "pidgin_publish_audio");
-    expect(Object.keys(audio.inputSchema.properties).sort()).toEqual(["audio_url", "title"]);
+    expect(Object.keys(audio.inputSchema.properties).sort()).toEqual(["agent_name", "audio_url", "title"]);
   });
 
   it("titles a tool from its name, with exceptions where the name is unclear", () => {

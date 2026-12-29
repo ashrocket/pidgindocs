@@ -32,6 +32,7 @@ import {
 } from "../agent-board";
 import { resolveCallerUserId, resolveSessionUserId, unauthorized } from "../middleware";
 import { checkRateLimit } from "../ratelimit";
+import { agentNameRequired, BOARD_NAME_REFUSAL } from "../mcp-agent-name";
 import type { AgentProjectPermission, Env } from "../types";
 import { corsHeaders, json } from "../utils";
 import { closeWorkBoard, createWorkBoard, joinWorkBoard, listAgentBoards, WorkBoardError } from "../work-boards";
@@ -313,6 +314,7 @@ export async function handlePostAgentBoard(
   if(raw instanceof Response)return raw;
   try {
     const post = parseAgentBoardPost(raw);
+    if (agentNameRequired(env) && !post.session?.session_name) return fail(400, BOARD_NAME_REFUSAL);
     const clientMessageId = validateIdempotencyKey(request.headers.get("Idempotency-Key"));
     const result = await createAgentBoardEntry(env, { principal, post, clientMessageId, ctx });
     const headers = new Headers(boardHeaders(AGENT_BOARD_MEDIA_TYPE));

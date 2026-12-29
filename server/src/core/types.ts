@@ -1,6 +1,8 @@
 import type { SelfHostContext } from "./self-host";
 export interface Env {
   WEB_OBSERVABILITY?: string;
+  /** "required" refuses an agent that speaks over MCP or posts to a board without a name. Unset: the call works and the answer asks for one. */
+  MCP_AGENT_NAME?: string;
   DB: D1Database;
   DOCS: R2Bucket;
   // Separate, tenant-local governance evidence bucket; never use DOCS as a fallback.
